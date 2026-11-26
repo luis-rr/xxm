@@ -21,7 +21,12 @@ from matplotlib.patches import Ellipse
 from xxm.core.affine import Affine
 from xxm.core.dists.gaussian import Gaussian, LinearGaussian
 from xxm.plot import trail
-from xxm.plot.lines import plot_chunked_line
+from xxm.plot.lines import (
+    DEFAULT_NUM_CHUNKS,
+    chunk_bounds,
+    chunk_line,
+    plot_chunked_line,
+)
 
 TRACE_COLORS = ('k', 'xkcd:magenta', *matplotlib.colormaps['Dark2'](np.arange(8)))
 STATE_COLORS = tuple(matplotlib.colormaps['tab10'](np.arange(10)))
@@ -510,6 +515,53 @@ def plot_points_by_label_2d(ax: Axes, points, labels, *, label_colors=None, **kw
         options = dict[str, Any](s=2, alpha=0.75, edgecolor='none', zorder=3) | kwargs
         artists[label] = ax.scatter(*values[labels == label].T, color=color, **options)
     return artists
+
+
+def plot_line_by_label_2d(
+    ax: Axes,
+    points,
+    labels,
+    *,
+    label_colors=None,
+    num_chunks: int = DEFAULT_NUM_CHUNKS,
+    **kwargs,
+) -> LineCollection:
+    """Draw a (T, 2) line colored by its (T,) labels; return the `LineCollection`.
+
+    The step from `t` to `t + 1` takes the color of `labels[t]`. The line is
+    drawn as chunks (`xxm.plot.lines`) cut at every label change, so that each
+    chunk has one label, in time order: later parts lie on top. Chunks touching
+    a non-finite point or a missing label (None or NaN) are not drawn. Labels
+    absent from `label_colors` cycle through `TRACE_COLORS`, as in
+    `plot_points_by_label_2d`. `kwargs` go to `LineCollection`.
+    """
+    values = np.asarray(_traces(points, 2), dtype=float)
+    labels = np.asarray(labels)
+    if labels.shape != (len(values),):
+        raise ValueError(
+            f'expected labels with shape {(len(values),)}, got {labels.shape}'
+        )
+
+    present = np.array([has_label(label) for label in labels], dtype=bool)
+    colors = dict(label_colors or {})
+    fallback = itertools.cycle(TRACE_COLORS)
+    label_color = {
+        label: colors[label] if label in colors else next(fallback)
+        for label in np.unique(labels[present])
+    }
+
+    valid = present & np.all(np.isfinite(values), axis=-1)
+    breaks = np.flatnonzero(labels[1:] != labels[:-1]) + 1
+    bounds = chunk_bounds(valid, num_chunks=num_chunks, breaks=breaks)
+
+    collection = LineCollection(
+        chunk_line(values, bounds),
+        colors=[label_color[labels[start]] for start, _ in bounds],
+        **(dict[str, Any](capstyle='butt') | kwargs),
+    )
+    ax.add_collection(collection)
+    ax.autoscale_view()
+    return collection
 
 
 def plot_time_markers_2d(

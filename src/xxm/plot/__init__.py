@@ -20,6 +20,7 @@ from .core import (
     plot_dyn_linear_trails,
     plot_dyn_mismatch,
     plot_gaussian_2d,
+    plot_line_by_label_2d,
     plot_points_by_label_2d,
     plot_seq_1d,
     plot_seq_2d,
@@ -69,6 +70,7 @@ from .models import (
     plot_seq_2d_comparison,
     plot_traces_image_comparison,
 )
+from .pairs import plot_hd
 from .posterior import (
     POSTERIOR_DENSITY_CMAP,
     plot_density_over_time,
@@ -111,9 +113,11 @@ __all__ = [
     'plot_gaussian_2d',
     'plot_gridded_1d',
     'plot_gridded_2d',
+    'plot_hd',
     'plot_latent_obs',
     'plot_latent_recovery',
     'plot_line_3d',
+    'plot_line_by_label_2d',
     'plot_occupancy',
     'plot_occupancy_density',
     'plot_pieces_3d',
