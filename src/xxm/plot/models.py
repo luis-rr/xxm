@@ -187,7 +187,7 @@ def plot_fit_progress(
 def plot_fit_progress_many(
     objectives,
     *,
-    name='Log Likelihood',
+    name='ELBO',
     title='',
     figsize=(plot.SINGLE_COLUMN, plot.SINGLE_COLUMN * 0.5),
     linthresh=1e-3,
@@ -208,11 +208,11 @@ def plot_fit_progress_many(
                 ax, traces, **(dict[str, Any](linewidth=0.7, alpha=0.6) | kwargs)
             )
 
-        ax.set_xlabel('iteration')
     axs[0, 0].set(ylabel=name, title=title)
-    axs[1, 0].set_ylabel('change in ' + name)
+    axs[1, 0].set_ylabel('change in\n' + name)
     axs[1, 0].set_yscale('symlog', linthresh=linthresh)
     axs[1, 0].axhline(0, color='k', linewidth=0.5)
+    axs[1, 0].set_xlabel('iter.')
     plot.set_spines_grid(axs)
     return axs[:, 0]
 
