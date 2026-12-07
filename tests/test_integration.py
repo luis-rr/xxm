@@ -53,6 +53,8 @@ def _lds_poisson():
             dynamics_coefficients=jnp.array([[0.8]]),
             dynamics_bias=jnp.array([0.0]),
             dynamics_covariance=jnp.array([[0.5]]),
+            dynamics_input_coefficients=jnp.zeros((1, 0)),
+            dynamics_input_selector=jnp.zeros((0, 0)),
             emissions=(
                 {
                     'coefficients': jnp.zeros((1, 1)),
@@ -73,6 +75,8 @@ def _slds_gaussian():
             dynamics_coefficients=jnp.array([[[0.8]], [[0.2]]]),
             dynamics_bias=jnp.zeros((2, 1)),
             dynamics_covariances=jnp.array([[[0.5]], [[0.5]]]),
+            dynamics_input_coefficients=jnp.zeros((2, 1, 0)),
+            dynamics_input_selector=jnp.zeros((0, 0)),
             emissions=(
                 {
                     'coefficients': jnp.array([[1.0]]),
@@ -94,6 +98,8 @@ def _slds_poisson():
             dynamics_coefficients=jnp.array([[[0.8]], [[0.2]]]),
             dynamics_bias=jnp.zeros((2, 1)),
             dynamics_covariances=jnp.array([[[0.5]], [[0.5]]]),
+            dynamics_input_coefficients=jnp.zeros((2, 1, 0)),
+            dynamics_input_selector=jnp.zeros((0, 0)),
             emissions=(
                 {
                     'coefficients': jnp.zeros((1, 1)),

@@ -13,7 +13,7 @@ import jax.numpy as jnp
 from xxm.core import batch, display
 from xxm.core.affine import Affine
 from xxm.core.batch import Batchable
-from xxm.core.data import Dataset, DatasetCollection
+from xxm.core.data import Dataset, DatasetCollection, selector_from_channels
 from xxm.core.io.hdf5 import PathLike, save_model_params
 from xxm.core.optim.loop import Progress
 
@@ -26,6 +26,23 @@ Inferred_co = typing.TypeVar(
 )
 InferredT = typing.TypeVar('InferredT', bound='Inferred[object, Batchable]')
 ResultT = typing.TypeVar('ResultT')
+
+Channels = tuple[int, ...] | jax.Array | typing.Literal['all', 'none']
+"""Input channels a component reads: indices, an explicit selector, or all/none."""
+
+
+def resolve_channels(channels: Channels, data: DatasetCollection) -> jax.Array:
+    """Resolve a channel specification to a selector `(D_s, D_u)`.
+
+    The selector takes the dtype of the inputs, so selecting never promotes them.
+    """
+    input_dim = data.input_dim
+    dtype = data.datasets[0].inputs.values.dtype
+    if isinstance(channels, str):
+        channels = tuple(range(input_dim)) if channels == 'all' else ()
+    if isinstance(channels, tuple):
+        return selector_from_channels(channels, input_dim, dtype=dtype)
+    return jnp.asarray(channels, dtype=dtype)
 
 
 # ---------------------------------------------------------------------

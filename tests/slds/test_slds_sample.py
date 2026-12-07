@@ -4,7 +4,11 @@ import numpy as np
 
 from xxm.core.data import Sequences
 from xxm.core.dists.discrete import Categorical
-from xxm.core.dists.gaussian import FullGaussian, FullLinearGaussian
+from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
+    FullGaussian,
+    FullLinearGaussian,
+)
 from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import GaussianEmissions
 from xxm.core.latents.discrete import (
@@ -79,26 +83,30 @@ def _make_model() -> Model:
     )
 
     dynamics = GaussianLinearSwitchingDynamics(
-        dist=FullLinearGaussian.from_components(
-            jnp.array(
-                [
-                    [[0.0]],
-                    [[0.0]],
-                ]
+        dist=ControlledLinearGaussian.from_joint(
+            FullLinearGaussian.from_components(
+                jnp.array(
+                    [
+                        [[0.0]],
+                        [[0.0]],
+                    ]
+                ),
+                jnp.array(
+                    [
+                        [10.0],
+                        [-10.0],
+                    ]
+                ),
+                jnp.array(
+                    [
+                        [[1e-8]],
+                        [[1e-8]],
+                    ]
+                ),
             ),
-            jnp.array(
-                [
-                    [10.0],
-                    [-10.0],
-                ]
-            ),
-            jnp.array(
-                [
-                    [[1e-8]],
-                    [[1e-8]],
-                ]
-            ),
-        )
+            0,
+        ),
+        input_selector=jnp.zeros((0, 0)),
     )
 
     emissions = GaussianEmissions(

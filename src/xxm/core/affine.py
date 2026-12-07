@@ -130,6 +130,19 @@ class Affine(typing.NamedTuple):
             )
         )
 
+    def split_input(self, size: int) -> tuple[typing.Self, jax.Array]:
+        """Split off the last `size` flattened inputs.
+
+        Returns the map on the leading inputs, which keeps the bias, and the
+        coefficients `(*B, O, size)` of the trailing inputs.
+        """
+        coefficients = self.coefficients_flat
+        split = self.input_size - size
+        return (
+            self._replace(coefficients=coefficients[..., :split]),
+            coefficients[..., split:],
+        )
+
     def norm(self) -> jax.Array:
         """Frobenius norm of coefficients and bias for each output dimension."""
         return jnp.sqrt(jnp.sum(self.coefficients_flat**2, axis=-1) + self.bias**2)
@@ -161,11 +174,11 @@ class Affine(typing.NamedTuple):
     def apply(self, values: jax.Array) -> jax.Array:
         """Evaluate inputs shaped `(*batch_shape, *query_shape, *input_shape)`."""
         values = self.flatten_input(values)
-        coefficients = batch.align_array(
-            self.coefficients_flat, self.batch_shape, values.shape[:-1]
-        )
         bias = batch.align_array(self.bias, self.batch_shape, values.shape[:-1])
-        return jnp.einsum('...oi,...i->...o', coefficients, values) + bias
+        return (
+            batch.multiply_matvec(self.coefficients_flat, values, self.batch_shape)
+            + bias
+        )
 
     def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
         """Convert to a different data type."""

@@ -16,7 +16,7 @@ from .lds_helpers import make_model
 def test_dynamics_next_mean_applies_matrix_and_bias():
     dynamics = make_model().dynamics
 
-    result = dynamics.dist.conditional(jnp.array([1.0, 2.0])).mean
+    result = dynamics.dist.linear.conditional(jnp.array([1.0, 2.0])).mean
 
     assert jnp.allclose(result, jnp.array([1.15, 1.55]))
 
@@ -30,7 +30,7 @@ def test_prior_mean_starts_at_initial_mean():
     means = means.get()
 
     assert jnp.allclose(means[0], model.initial.dist.mean)
-    assert jnp.allclose(means[1], model.dynamics.dist.conditional(means[0]).mean)
+    assert jnp.allclose(means[1], model.dynamics.dist.linear.conditional(means[0]).mean)
 
 
 def test_sample_returns_one_latent_and_observation_per_time_step():
@@ -50,10 +50,11 @@ def test_sample_returns_one_latent_and_observation_per_time_step():
 @pytest.mark.parametrize('controlled', [False, True])
 def test_dynamics_from_params_and_potentials_with_batch_and_query_axes(controlled):
     a = jnp.full((2, 1, 1), 0.5)
-    b = jnp.full((2, 1, 1), 2.0) if controlled else None
+    b = jnp.full((2, 1, int(controlled)), 2.0)
     dynamics = GaussianLinearDynamics.from_components(
         latent_coefficients=a,
         input_coefficients=b,
+        input_selector=jnp.ones((2, int(controlled), int(controlled))),
         bias=jnp.ones((2, 1)),
         covariance=jnp.full((2, 1, 1), 2.0),
     )
@@ -85,6 +86,8 @@ def test_facade_input_properties_and_conditioning(facade, controlled):
         dynamics_coefficients=jnp.eye(1),
         dynamics_bias=jnp.zeros(1),
         dynamics_covariance=jnp.eye(1),
+        dynamics_input_coefficients=jnp.full((1, int(controlled)), 2.0),
+        dynamics_input_selector=jnp.eye(int(controlled)),
         emissions=(
             FullLinearGaussianParams(
                 coefficients=jnp.eye(1), bias=jnp.zeros(1), covariance=jnp.eye(1)
@@ -93,8 +96,6 @@ def test_facade_input_properties_and_conditioning(facade, controlled):
             else LinearPoissonParams(coefficients=jnp.eye(1), bias=jnp.zeros(1)),
         ),
     )
-    if controlled:
-        params['dynamics_input_coefficients'] = jnp.full((1, 1), 2.0)
     model = facade.from_params(params)
     assert model.input_dim == int(controlled)
     assert model.input_coefficients.shape == (1, int(controlled))

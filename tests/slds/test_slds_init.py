@@ -39,9 +39,9 @@ def test_gaussian_via_pca_returns_requested_model_structure():
     assert model.latent_initial.dist.mean.shape == (2, 1)
     assert model.latent_initial.dist.covariance.shape == (2, 1, 1)
 
-    assert model.dynamics.dist.affine.coefficients.shape == (2, 1, 1)
-    assert model.dynamics.dist.affine.bias.shape == (2, 1)
-    assert model.dynamics.dist.covariance.shape == (2, 1, 1)
+    assert model.dynamics.dist.linear.affine.coefficients.shape == (2, 1, 1)
+    assert model.dynamics.dist.linear.affine.bias.shape == (2, 1)
+    assert model.dynamics.dist.linear.covariance.shape == (2, 1, 1)
 
     assert model.emissions.get().dist.affine.coefficients.shape == (2, 1)
     assert model.emissions.get().dist.affine.bias.shape == (2,)

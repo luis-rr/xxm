@@ -113,6 +113,7 @@ def make_model(facade, sessions=2, input_dim=1, noise='full'):
         'dynamics_input_coefficients': jnp.full(
             (*prefix, 1, input_dim), 0.5, dtype=jnp.float32
         ),
+        'dynamics_input_selector': jnp.eye(input_dim, dtype=jnp.float32),
     }
     if switching:
         return facade.from_params(

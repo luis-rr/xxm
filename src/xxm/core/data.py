@@ -28,6 +28,15 @@ def _require_matching_lengths(values, observations, *, name: str) -> None:
         raise ValueError(f'{name} must match their observation sequence lengths')
 
 
+def selector_from_channels(
+    channels: typing.Sequence[int],
+    input_dim: int,
+    dtype: jax.typing.DTypeLike | None = None,
+) -> jax.Array:  # (len(channels), input_dim)
+    """Selector that picks raw input channels, in order."""
+    return jnp.eye(input_dim, dtype=dtype)[jnp.asarray(tuple(channels), dtype=int)]
+
+
 class WeightedObservations(typing.NamedTuple):
     """
     Observation sequences with one aligned weight per timestep.

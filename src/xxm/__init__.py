@@ -8,6 +8,7 @@ from xxm.core.data import (
     Dataset,
     DatasetCollection,
     Sequences,
+    selector_from_channels,
 )
 from xxm.hmm import (
     GaussianHMM,
@@ -34,4 +35,5 @@ __all__ = [
     'PoissonLDS',
     'PoissonSLDS',
     'Sequences',
+    'selector_from_channels',
 ]

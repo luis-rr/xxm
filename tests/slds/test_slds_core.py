@@ -3,7 +3,11 @@ import numpy as np
 
 from xxm.core.affine import Affine
 from xxm.core.dists.discrete import Categorical
-from xxm.core.dists.gaussian import FullGaussian, FullLinearGaussian
+from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
+    FullGaussian,
+    FullLinearGaussian,
+)
 from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import GaussianEmissions
 from xxm.core.latents.discrete import (
@@ -48,26 +52,30 @@ def _make_model() -> Model:
             )
         ),
         dynamics=GaussianLinearSwitchingDynamics(
-            dist=FullLinearGaussian.from_components(
-                jnp.array(
-                    [
-                        [[0.8, 0.1], [0.0, 0.9]],
-                        [[-0.4, 0.2], [0.1, 0.5]],
-                    ]
+            dist=ControlledLinearGaussian.from_joint(
+                FullLinearGaussian.from_components(
+                    jnp.array(
+                        [
+                            [[0.8, 0.1], [0.0, 0.9]],
+                            [[-0.4, 0.2], [0.1, 0.5]],
+                        ]
+                    ),
+                    jnp.array(
+                        [
+                            [0.2, -0.1],
+                            [1.0, 0.5],
+                        ]
+                    ),
+                    jnp.array(
+                        [
+                            [[0.4, 0.1], [0.1, 0.3]],
+                            [[0.3, 0.0], [0.0, 0.2]],
+                        ]
+                    ),
                 ),
-                jnp.array(
-                    [
-                        [0.2, -0.1],
-                        [1.0, 0.5],
-                    ]
-                ),
-                jnp.array(
-                    [
-                        [[0.4, 0.1], [0.1, 0.3]],
-                        [[0.3, 0.0], [0.0, 0.2]],
-                    ]
-                ),
-            )
+                0,
+            ),
+            input_selector=jnp.zeros((0, 0)),
         ),
         emissions=ContinuousEmissionsCollection(
             (
@@ -108,8 +116,8 @@ def test_permute_relabels_all_state_dependent_components():
         model.latent_initial.dist.mean[permutation],
     )
     np.testing.assert_allclose(
-        permuted.dynamics.dist.affine.coefficients,
-        model.dynamics.dist.affine.coefficients[permutation],
+        permuted.dynamics.dist.linear.affine.coefficients,
+        model.dynamics.dist.linear.affine.coefficients[permutation],
     )
 
 
@@ -145,9 +153,9 @@ def test_align_preserves_the_model_in_aligned_latent_coordinates():
     )
 
     expected_next = (
-        model.dynamics.dist.select(state).conditional(latent).affine(alignment)
+        model.dynamics.dist.linear.select(state).conditional(latent).affine(alignment)
     )
-    actual_next = aligned.dynamics.dist.select(state).conditional(aligned_latent)
+    actual_next = aligned.dynamics.dist.linear.select(state).conditional(aligned_latent)
 
     np.testing.assert_allclose(
         actual_next.mean,

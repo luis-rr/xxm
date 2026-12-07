@@ -10,6 +10,7 @@ from xxm.core.affine import Affine
 from xxm.core.data import Sequences
 from xxm.core.dists.discrete import DiscreteMarginals
 from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
     FullGaussian,
     FullLinearGaussian,
     GaussianMarginals,
@@ -149,39 +150,36 @@ class GaussianLinearDynamics(typing.NamedTuple):
 
     $$x_t \mid x_{t-1}, u_t
     \sim
-    \mathcal{N}(A x_{t-1} + B u_t + b, Q).$$
+    \mathcal{N}(A x_{t-1} + B G u_t + b, Q).$$
 
-    The underlying `LinearGaussian` acts on the concatenated predictor
-    `[x_{t-1}, u_t]`, with coefficients `[A, B]`.
+    The fixed selector $G$ (`input_selector`) maps raw inputs $u_t$ to the
+    selected inputs $G u_t$. A selector with zero rows
+    ignores inputs. `dist` is linear in $x_{t-1}$, with coefficients $A$, and
+    takes the selected inputs as known inputs, with coefficients $B$.
     """
 
-    dist: FullLinearGaussian
+    dist: ControlledLinearGaussian
+    # The selector stays on the component so that it consumes raw inputs: data
+    # stays model-agnostic and every entry point works on `Dataset.inputs`.
+    # Selecting costs O(T D_u D_s) per use, negligible next to inference.
+    input_selector: jax.Array  # (*B, D_s, D_u)
 
     @classmethod
     def from_components(
         cls,
         *,
         latent_coefficients: jax.Array,
-        input_coefficients: jax.Array | None,
+        input_coefficients: jax.Array,
+        input_selector: jax.Array,
         bias: jax.Array,
         covariance: jax.Array,
     ) -> typing.Self:
-        """Construct dynamics from latent and optional known-input coefficients."""
-        latent_coefficients = jnp.asarray(latent_coefficients)
-        if input_coefficients is None:
-            input_coefficients = jnp.empty(
-                (*latent_coefficients.shape[:-1], 0),
-                dtype=latent_coefficients.dtype,
-            )
-        else:
-            input_coefficients = jnp.asarray(input_coefficients)
-
+        """Construct dynamics from latent and selected-input coefficients."""
         return cls(
-            dist=FullLinearGaussian.from_components(
-                jnp.concatenate([latent_coefficients, input_coefficients], axis=-1),
-                bias,
-                covariance,
-            )
+            dist=ControlledLinearGaussian.from_components(
+                latent_coefficients, input_coefficients, bias, covariance
+            ),
+            input_selector=jnp.asarray(input_selector),
         )
 
     def compute_pair_potentials(self, inputs: Sequences) -> GaussianPairPotential:
@@ -221,18 +219,27 @@ class GaussianLinearDynamics(typing.NamedTuple):
 
     @property
     def input_dim(self) -> int:
-        """Dimension $D_u$ of the known dynamics input."""
-        return self.dist.input_size - self.latent_dim
+        """Dimension $D_u$ of the raw known inputs."""
+        return self.input_selector.shape[-1]
+
+    @property
+    def selected_dim(self) -> int:
+        """Dimension $D_s$ of the selected inputs $G u$."""
+        return self.input_selector.shape[-2]
 
     @property
     def latent_coefficients(self) -> jax.Array:
         """Latent transition coefficients $A$."""
-        return self.dist.affine.coefficients_flat[..., :, : self.latent_dim]
+        return self.dist.linear.affine.coefficients
 
     @property
     def input_coefficients(self) -> jax.Array:
-        """Known-input coefficients $B$."""
-        return self.dist.affine.coefficients_flat[..., :, self.latent_dim :]
+        """Selected-input coefficients $B$."""
+        return self.dist.input_coefficients
+
+    def selected_inputs(self, inputs: jax.Array) -> jax.Array:
+        """Map raw inputs `(*B, *Q, D_u)` to selected inputs `(*B, *Q, D_s)`."""
+        return batch.multiply_matvec(self.input_selector, inputs, self.batch_shape)
 
     def conditional(
         self,
@@ -245,7 +252,7 @@ class GaussianLinearDynamics(typing.NamedTuple):
 
         $$x_t \mid x_{t-1}
         \sim
-        \mathcal{N}(A x_{t-1} + B u_t + b, Q).$$
+        \mathcal{N}(A x_{t-1} + B G u_t + b, Q).$$
 
         Query dimensions in `inputs` become batch dimensions of the returned
         conditional distribution.
@@ -255,20 +262,7 @@ class GaussianLinearDynamics(typing.NamedTuple):
                 f'expected input dimension {self.input_dim}, got {inputs.shape[-1]}'
             )
 
-        input_affine = Affine(
-            coefficients=self.input_coefficients,
-            bias=self.dist.affine.bias,
-        )
-        bias = input_affine.apply(inputs)
-
-        coefficients = batch.align_array(
-            self.latent_coefficients, self.batch_shape, inputs.shape[:-1]
-        )
-        covariance = batch.align_array(
-            self.dist.covariance, self.batch_shape, inputs.shape[:-1]
-        )
-
-        return FullLinearGaussian.from_components(coefficients, bias, covariance)
+        return self.dist.conditional(self.selected_inputs(inputs))
 
     def fit_params(
         self,
@@ -293,7 +287,9 @@ class GaussianLinearDynamics(typing.NamedTuple):
         num_transitions = posterior.max_steps - 1
 
         weights = transition_lengths.to_mask(num_transitions).values
-        values = transition_lengths.clear(transition_inputs.values)
+        values = transition_lengths.clear(
+            self.selected_inputs(transition_inputs.values)
+        )
 
         sample_shape = (*replicate_shape, num_transitions)
 
@@ -334,9 +330,10 @@ class GaussianLinearDynamics(typing.NamedTuple):
             batch_shape=self.batch_shape,
         )
 
+        fitted = ControlledLinearGaussian.from_joint(fitted, self.selected_dim)
         fitted = filter_valid_batches(fitted, self.dist, weights)
 
-        return type(self)(fitted)
+        return self._replace(dist=fitted)
 
     def validate_trajectory_inputs(
         self,
@@ -417,18 +414,7 @@ class GaussianLinearDynamics(typing.NamedTuple):
         inputs: jax.Array,
     ) -> jax.Array:
         """Sample the next latent state conditional on the previous state and input."""
-        predictor = jnp.concatenate(
-            [
-                previous,
-                inputs,
-            ],
-            axis=-1,
-        )
-
-        return self.dist.sample(
-            key,
-            predictor,
-        )
+        return self.conditional(inputs).sample(key, previous)
 
     def sample(
         self,
@@ -502,38 +488,15 @@ class GaussianLinearDynamics(typing.NamedTuple):
         """
         Express dynamics in coordinates $x' = P x + c$.
 
-        External input coordinates are unchanged.
+        External input coordinates and the selector are unchanged.
         """
         batch.require_same_shape(
             alignment.batch_shape,
             self.batch_shape,
         )
 
-        latent_affine = Affine(
-            coefficients=self.latent_coefficients,
-            bias=self.dist.affine.bias,
-        )
-
-        aligned_latent = alignment.compose(latent_affine.compose(alignment.inverse()))
-
-        input_coefficients = alignment.coefficients @ self.input_coefficients
-
-        coefficients = jnp.concatenate(
-            [
-                aligned_latent.coefficients,
-                input_coefficients,
-            ],
-            axis=-1,
-        )
-
-        return type(self)(
-            FullLinearGaussian(
-                affine=Affine(
-                    coefficients=coefficients,
-                    bias=aligned_latent.bias,
-                ),
-                noise=self.dist.noise.congruence(alignment.coefficients),
-            )
+        return self._replace(
+            dist=self.dist.compose_input(alignment.inverse()).compose_output(alignment)
         )
 
     @classmethod
@@ -542,6 +505,7 @@ class GaussianLinearDynamics(typing.NamedTuple):
         latents: jax.Array,
         *,
         inputs: jax.Array,
+        input_selector: jax.Array,
         ridge=gaussian_fit.DEFAULT_RIDGE,
         covariance_floor=gaussian_fit.DEFAULT_COV_FLOOR_INIT,
     ) -> typing.Self:
@@ -549,12 +513,14 @@ class GaussianLinearDynamics(typing.NamedTuple):
         Fit linear dynamics to known latent trajectories.
 
         `inputs[..., t, :]` is paired with the transition from
-        `latents[..., t - 1, :]` to `latents[..., t, :]`.
+        `latents[..., t - 1, :]` to `latents[..., t, :]`. `input_selector` has
+        shape `(*B, D_s, D_u)`, with `*B` the latent batch.
         """
         if inputs.shape[:-1] != latents.shape[:-1]:
             raise ValueError('inputs must align with latent batch and time dimensions')
 
         batch_shape = latents.shape[:-2]
+        inputs = batch.multiply_matvec(input_selector, inputs, batch_shape)
 
         def fit_one(
             latents_i: jax.Array,
@@ -582,7 +548,10 @@ class GaussianLinearDynamics(typing.NamedTuple):
             batch_shape=batch_shape,
         )
 
-        return cls(fitted)
+        return cls(
+            ControlledLinearGaussian.from_joint(fitted, input_selector.shape[-2]),
+            jnp.asarray(input_selector),
+        )
 
 
 class StateConditionedGaussian(typing.NamedTuple):

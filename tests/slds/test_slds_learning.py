@@ -4,6 +4,7 @@ import numpy as np
 from xxm.core.data import Dataset, DatasetCollection, Sequences
 from xxm.core.dists.discrete import Categorical, DiscreteChainMarginals
 from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
     FullGaussian,
     FullGaussianNoise,
     FullLinearGaussian,
@@ -75,9 +76,13 @@ def _posterior() -> Posterior:
 
 def _dynamics() -> GaussianLinearSwitchingDynamics:
     return GaussianLinearSwitchingDynamics(
-        dist=FullLinearGaussian.from_components(
-            jnp.zeros((1, 1, 1)), jnp.zeros((1, 1)), jnp.ones((1, 1, 1))
+        dist=ControlledLinearGaussian.from_joint(
+            FullLinearGaussian.from_components(
+                jnp.zeros((1, 1, 1)), jnp.zeros((1, 1)), jnp.ones((1, 1, 1))
+            ),
+            0,
         ),
+        input_selector=jnp.zeros((0, 0)),
     )
 
 
@@ -119,18 +124,18 @@ def test_switching_dynamics_fit_recovers_known_linear_gaussian_model():
     )
 
     np.testing.assert_allclose(
-        fitted.dist.affine.coefficients,
+        fitted.dist.linear.affine.coefficients,
         [[[2.0]]],
         atol=ATOL,
     )
     np.testing.assert_allclose(
-        fitted.dist.affine.bias,
+        fitted.dist.linear.affine.bias,
         [[1.0]],
         atol=ATOL,
     )
 
     np.testing.assert_allclose(
-        fitted.dist.covariance,
+        fitted.dist.linear.covariance,
         [[[0.5]]],
         atol=ATOL,
     )

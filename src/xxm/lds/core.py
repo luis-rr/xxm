@@ -218,7 +218,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
         For $Q = LL^\top$, use $\bar x = L^{-1}x$.
         """
         covariance = self.dynamics.dist.covariance
-        latent_dim = self.dynamics.dist.output_dim
+        latent_dim = self.dynamics.latent_dim
         batch_shape = self.dynamics.batch_shape
 
         cholesky = jnp.linalg.cholesky(covariance)

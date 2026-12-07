@@ -10,6 +10,7 @@ from xxm.arhmm.core import Posterior as ARHMMPosterior
 from xxm.arhmm.data import ARDatasetCollection
 from xxm.core.data import Dataset, DatasetCollection
 from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
     FullLinearGaussian,
     LinearGaussian,
 )
@@ -253,7 +254,14 @@ def init_from_arhmm(
     )
 
     dynamics = GaussianLinearSwitchingDynamics(
-        dist=_full_dynamics(dist).reshape_input((dist.output_dim,))
+        dist=ControlledLinearGaussian.from_joint(
+            _full_dynamics(dist).reshape_input((dist.output_dim,)),
+            0,
+        ),
+        input_selector=jnp.zeros(
+            (0, pseudo_latents.input_dim),
+            dtype=dist.dtype,
+        ),
     )
 
     return Model(

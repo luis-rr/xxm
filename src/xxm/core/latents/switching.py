@@ -9,8 +9,11 @@ from xxm.core import batch
 from xxm.core.affine import Affine
 from xxm.core.data import Sequences
 from xxm.core.dists.discrete import DiscreteMarginals
-from xxm.core.dists.gaussian import FullLinearGaussian, GaussianMarginals
-from xxm.core.latents.gaussian import GaussianLinearDynamics
+from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
+    FullLinearGaussian,
+    GaussianMarginals,
+)
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import gaussian_full as gaussian_full_fit
 from xxm.core.optim.batch import filter_valid_batches
@@ -22,29 +25,38 @@ from xxm.core.potentials.gaussian import (
 class GaussianLinearSwitchingDynamics(typing.NamedTuple):
     r"""State-dependent linear-Gaussian dynamics.
 
-    Under SLDS convention, state $z[t]$ indexes dynamics generating $x[t]$ from $x[t-1]$.
+    $$x_t \mid x_{t-1}, z_t=k, u_t
+    \sim
+    \mathcal{N}(A_k x_{t-1} + B_k G u_t + b_k, Q_k).$$
+
+    The fixed selector $G$ (`input_selector`) is shared by all states. Under SLDS
+    convention, state $z[t]$ indexes dynamics generating $x[t]$ from $x[t-1]$.
     Consequently the first transition uses $z[1]$; $z[0]$ indexes the initial distribution.
     """
 
-    dist: FullLinearGaussian  # underlying batch (*B, K); K is the intrinsic state axis
+    dist: ControlledLinearGaussian  # batch (*B, K); K is the intrinsic state axis
+    # The selector stays on the component so that it consumes raw inputs: data
+    # stays model-agnostic and every entry point works on `Dataset.inputs`.
+    # Selecting costs O(T D_u D_s) per use, negligible next to inference.
+    input_selector: jax.Array  # (*B, D_s, D_u)
 
     @classmethod
     def from_components(
         cls,
         *,
         latent_coefficients: jax.Array,
+        input_coefficients: jax.Array,
+        input_selector: jax.Array,
         bias: jax.Array,
         covariance: jax.Array,
-        input_coefficients: jax.Array | None = None,
     ) -> typing.Self:
-        """Construct state-specific controlled dynamics with predictors [x, u]."""
-        dynamics = GaussianLinearDynamics.from_components(
-            latent_coefficients=latent_coefficients,
-            input_coefficients=input_coefficients,
-            bias=bias,
-            covariance=covariance,
+        """Construct state-specific dynamics from latent and selected-input coefficients."""
+        return cls(
+            dist=ControlledLinearGaussian.from_components(
+                latent_coefficients, input_coefficients, bias, covariance
+            ),
+            input_selector=jnp.asarray(input_selector),
         )
-        return cls(dynamics.dist)
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
@@ -78,25 +90,32 @@ class GaussianLinearSwitchingDynamics(typing.NamedTuple):
 
     @property
     def input_dim(self) -> int:
-        return self.dist.input_size - self.latent_dim
+        """Dimension $D_u$ of the raw known inputs."""
+        return self.input_selector.shape[-1]
+
+    @property
+    def selected_dim(self) -> int:
+        """Dimension $D_s$ of the selected inputs $G u$."""
+        return self.input_selector.shape[-2]
 
     @property
     def latent_coefficients(self) -> jax.Array:
-        return GaussianLinearDynamics(self.dist).latent_coefficients
+        return self.dist.linear.affine.coefficients
 
     @property
     def input_coefficients(self) -> jax.Array:
-        return GaussianLinearDynamics(self.dist).input_coefficients
+        return self.dist.input_coefficients
+
+    def selected_inputs(self, inputs: jax.Array) -> jax.Array:
+        """Map raw inputs `(*B, *Q, D_u)` to selected inputs `(*B, *Q, D_s)`."""
+        return batch.multiply_matvec(self.input_selector, inputs, self.batch_shape)
 
     def conditional(self, inputs: jax.Array) -> FullLinearGaussian:
         """Condition on inputs `(*B, *Q, D_u)`, returning batch `(*B, *Q, K)`."""
-        batch.split_prefix(
-            inputs.shape[:-1], self.batch_shape, name='input batch shape'
-        )
         state_inputs = batch.broadcast_array(
-            inputs, (self.num_states,), axis=len(self.batch_shape)
+            self.selected_inputs(inputs), (self.num_states,), axis=len(self.batch_shape)
         )
-        conditional = GaussianLinearDynamics(self.dist).conditional(state_inputs)
+        conditional = self.dist.conditional(state_inputs)
         return conditional.move_axis(len(self.batch_shape), -1)
 
     def compute_pair_potentials(self, inputs: Sequences) -> GaussianPairPotential:
@@ -168,7 +187,7 @@ class GaussianLinearSwitchingDynamics(typing.NamedTuple):
 
         lengths = continuous.lengths.transitions()
         state_weights = lengths.clear(discrete.state_probs[..., 1:, :])
-        safe_inputs = lengths.clear(transition_inputs.values)
+        safe_inputs = lengths.clear(self.selected_inputs(transition_inputs.values))
 
         paired = jax.tree.map(lengths.clear, continuous.paired_marginals())
         paired, safe_inputs, state_weights = batch.pool_samples(
@@ -195,6 +214,7 @@ class GaussianLinearSwitchingDynamics(typing.NamedTuple):
             state_weights,
             batch_shape=self.batch_shape,
         )
+        fitted = ControlledLinearGaussian.from_joint(fitted, self.selected_dim)
 
         return self._replace(
             dist=filter_valid_batches(
@@ -293,4 +313,6 @@ class GaussianLinearSwitchingDynamics(typing.NamedTuple):
             (self.num_states,),
             axis=len(self.batch_shape),
         )
-        return self._replace(dist=GaussianLinearDynamics(self.dist).align(aligned).dist)
+        return self._replace(
+            dist=self.dist.compose_input(aligned.inverse()).compose_output(aligned)
+        )

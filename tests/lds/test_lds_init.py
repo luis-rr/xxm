@@ -22,11 +22,39 @@ def test_gaussian_via_pca_returns_model_with_requested_latent_dimension():
     model = GaussianLDS.via_pca(jax.random.key(0), data, latent_dim=2).get().core
 
     assert model.initial.dist.mean.shape == (2,)
-    assert model.dynamics.dist.affine.coefficients.shape == (2, 2)
+    assert model.dynamics.dist.linear.affine.coefficients.shape == (2, 2)
     assert model.emissions.get().dist.affine.coefficients.shape == (3, 2)
     emissions = model.emissions.get().dist
     assert isinstance(emissions, DiagonalLinearGaussian)
     assert emissions.variances.shape == (3,)
+
+
+def test_selected_dynamics_channels_match_data_with_only_those_channels():
+    key_y, key_u = jax.random.split(jax.random.key(0))
+    observations = jax.random.normal(key_y, (40, 3))
+    inputs = jax.random.normal(key_u, (40, 3))
+    channels = (2, 0)
+
+    def fit(data, **kwargs):
+        model = GaussianLDS.via_pca(jax.random.key(1), data, latent_dim=2, **kwargs)
+        return model.get().fit(data, num_iters=3, progress=False)
+
+    selected = fit(
+        DatasetCollection.from_array(observations, inputs=inputs),
+        dynamics_channels=channels,
+    )
+    reduced = fit(
+        DatasetCollection.from_array(observations, inputs=inputs[:, list(channels)])
+    )
+
+    np.testing.assert_allclose(
+        selected.inferred.model.input_coefficients,
+        reduced.inferred.model.input_coefficients,
+        rtol=1e-5,
+    )
+    np.testing.assert_allclose(
+        selected.objective_trace, reduced.objective_trace, rtol=1e-5
+    )
 
 
 def test_pca_latents_are_jittable():

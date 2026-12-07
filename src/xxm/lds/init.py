@@ -8,7 +8,7 @@ from jax import numpy as jnp
 
 from xxm.core.affine import Affine
 from xxm.core.data import Dataset, WeightedObservations
-from xxm.core.dists.gaussian import FullGaussianNoise
+from xxm.core.dists.gaussian import ControlledLinearGaussian, FullGaussianNoise
 from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import (
     EmissionsT,
@@ -152,6 +152,7 @@ def _init_dynamics(
     latents: jax.Array,
     data: Dataset,
     *,
+    input_selector: jax.Array,
     ridge: float,
     covariance_floor: float,
 ) -> GaussianLinearDynamics:
@@ -161,8 +162,8 @@ def _init_dynamics(
     usable = data.lengths.transitions().clear(observed[..., :-1] & observed[..., 1:])
 
     latent_dim = latents.shape[-1]
-    input_dim = data.input_dim
-    predictor_dim = latent_dim + input_dim
+    selected_dim = input_selector.shape[-2]
+    predictor_dim = latent_dim + selected_dim
     num_usable = int(jnp.sum(usable))
 
     if num_usable < 2:
@@ -176,7 +177,7 @@ def _init_dynamics(
         logger.warning(
             f'PCA dynamics initialization has only {num_usable} observed adjacent '
             f'transition pairs for a {predictor_dim}-dimensional predictor '
-            f'(latent_dim={latent_dim}, input_dim={input_dim}). The regression is '
+            f'(latent_dim={latent_dim}, selected_dim={selected_dim}). The regression is '
             'underdetermined from the observed pairs and will rely on '
             f'regularization (ridge={ridge}, covariance_floor={covariance_floor}). Consider '
             'providing more adjacent observations or adjusting these '
@@ -186,7 +187,7 @@ def _init_dynamics(
     predictors = jnp.concatenate(
         [
             latents[..., :-1, :],
-            data.transition_inputs(),
+            data.transition_inputs() @ input_selector.T,
         ],
         axis=-1,
     )
@@ -198,7 +199,10 @@ def _init_dynamics(
         covariance_floor=covariance_floor,
     )
 
-    return GaussianLinearDynamics(dist=dist)
+    return GaussianLinearDynamics(
+        dist=ControlledLinearGaussian.from_joint(dist, selected_dim),
+        input_selector=input_selector,
+    )
 
 
 def masked_pca_latents(
@@ -229,10 +233,14 @@ def init_from_latents(
     data: Dataset,
     emissions: ContinuousEmissionsCollection[EmissionsT],
     *,
+    dynamics_selector: jax.Array,
     ridge: float,
     covariance_floor: float,
 ) -> Model[EmissionsT]:
-    """Fit the initial state and dynamics from latents and attach `emissions`."""
+    """Fit the initial state and dynamics from latents and attach `emissions`.
+
+    `dynamics_selector` `(D_s, D_u)` picks the inputs driving the dynamics.
+    """
     return Model(
         initial=_init_initial(
             latents,
@@ -242,6 +250,7 @@ def init_from_latents(
         dynamics=_init_dynamics(
             latents,
             data,
+            input_selector=dynamics_selector,
             ridge=ridge,
             covariance_floor=covariance_floor,
         ),
@@ -253,6 +262,7 @@ def init_gaussian_via_pca(
     data: Dataset,
     latent_dim: int,
     *,
+    dynamics_selector: jax.Array,
     ridge: float = gaussian_fit.DEFAULT_RIDGE,
     covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
     noise: CovarianceType,
@@ -270,6 +280,7 @@ def init_gaussian_via_pca(
         latents,
         data,
         ContinuousEmissionsCollection.from_single(emissions),
+        dynamics_selector=dynamics_selector,
         ridge=ridge,
         covariance_floor=covariance_floor,
     )
@@ -279,6 +290,7 @@ def init_poisson_via_pca(
     data: Dataset,
     latent_dim: int,
     *,
+    dynamics_selector: jax.Array,
     ridge: float = gaussian_fit.DEFAULT_RIDGE,
     covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
     count_floor: float = poisson_fit.DEFAULT_COUNT_FLOOR,
@@ -295,6 +307,7 @@ def init_poisson_via_pca(
         latents,
         data,
         ContinuousEmissionsCollection.from_single(emissions),
+        dynamics_selector=dynamics_selector,
         ridge=ridge,
         covariance_floor=covariance_floor,
     )

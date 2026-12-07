@@ -79,7 +79,7 @@ def _sampling_inputs(
             raise ValueError('controlled LDS sampling requires explicit inputs')
         values = jnp.empty(
             (*ls.batch_shape, ls.max_steps, 0),
-            dtype=model.dynamics.dist.affine.bias.dtype,
+            dtype=model.dynamics.dist.bias.dtype,
         )
     expected = (*ls.batch_shape, ls.max_steps, model.dynamics.input_dim)
     if values.shape != expected:
@@ -100,7 +100,7 @@ def _conditioned_dynamics(
 
         inputs = jnp.empty(
             (*batch_shape, 0),
-            dtype=model.dynamics.dist.affine.bias.dtype,
+            dtype=model.dynamics.dist.bias.dtype,
         )
     else:
         inputs = jnp.asarray(inputs)
@@ -114,8 +114,9 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
     $$x_0 \sim \mathcal{N}(m_0,S_0),$$
 
     $$x_t\mid x_{t-1},u_t
-    \sim \mathcal{N}(Ax_{t-1}+Bu_t+b,Q).$$
+    \sim \mathcal{N}(Ax_{t-1}+BGu_t+b,Q).$$
 
+    The fixed selector $G$ picks the input channels driving the dynamics.
     Emission-specific facades bind the emission type and its initialization.
     """
 
@@ -135,7 +136,7 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
 
     @property
     def input_coefficients(self) -> jax.Array:
-        """Known-input dynamics coefficients $B$."""
+        """Selected-input dynamics coefficients $B$."""
         return self.core.dynamics.input_coefficients
 
     def dynamics(self, inputs: jax.Array | None = None) -> FullLinearGaussian:
@@ -149,7 +150,8 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
             'initial_covariance': self.core.initial.dist.covariance,
             'dynamics_coefficients': self.core.dynamics.latent_coefficients,
             'dynamics_input_coefficients': self.core.dynamics.input_coefficients,
-            'dynamics_bias': self.core.dynamics.dist.affine.bias,
+            'dynamics_input_selector': self.core.dynamics.input_selector,
+            'dynamics_bias': self.core.dynamics.dist.bias,
             'dynamics_covariance': self.core.dynamics.dist.covariance,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
@@ -182,7 +184,8 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
         )
         dynamics = GaussianLinearDynamics.from_components(
             latent_coefficients=params['dynamics_coefficients'],
-            input_coefficients=params.get('dynamics_input_coefficients'),
+            input_coefficients=params['dynamics_input_coefficients'],
+            input_selector=params['dynamics_input_selector'],
             bias=params['dynamics_bias'],
             covariance=params['dynamics_covariance'],
         )
@@ -346,11 +349,13 @@ class GaussianLDS(ExactLDS[GaussianEmissions]):
         data: DatasetCollection,
         latent_dim: int,
         *,
+        dynamics_channels: _facade.Channels = 'all',
         ridge: float = gaussian_fit.DEFAULT_RIDGE,
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         noise: CovarianceType = 'diagonal',
     ) -> GaussianLDSCollection:
         """Initialize an independent model for every session from PCA latents."""
+        dynamics_selector = _facade.resolve_channels(dynamics_channels, data)
         return GaussianLDSCollection.from_datasets(
             key=key,
             data=data,
@@ -358,6 +363,7 @@ class GaussianLDS(ExactLDS[GaussianEmissions]):
                 init_gaussian_via_pca(
                     dataset,
                     latent_dim,
+                    dynamics_selector=dynamics_selector,
                     ridge=ridge,
                     covariance_floor=covariance_floor,
                     noise=noise,
@@ -397,11 +403,13 @@ class PoissonLDS(LaplaceLDS[PoissonEmissions]):
         data: DatasetCollection,
         latent_dim: int,
         *,
+        dynamics_channels: _facade.Channels = 'all',
         ridge: float = gaussian_fit.DEFAULT_RIDGE,
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         count_floor: float = poisson_fit.DEFAULT_COUNT_FLOOR,
     ) -> PoissonLDSCollection:
         """Initialize an independent model for every session from log-count PCA."""
+        dynamics_selector = _facade.resolve_channels(dynamics_channels, data)
         return PoissonLDSCollection.from_datasets(
             key=key,
             data=data,
@@ -409,6 +417,7 @@ class PoissonLDS(LaplaceLDS[PoissonEmissions]):
                 init_poisson_via_pca(
                     dataset,
                     latent_dim,
+                    dynamics_selector=dynamics_selector,
                     ridge=ridge,
                     covariance_floor=covariance_floor,
                     count_floor=count_floor,

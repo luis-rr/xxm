@@ -8,6 +8,7 @@ from xxm.arhmm.emissions import AREmissions
 from xxm.core.affine import Affine
 from xxm.core.dists.discrete import Categorical, DiscreteChainMarginals
 from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
     FullGaussian,
     FullGaussianNoise,
     FullLinearGaussian,
@@ -96,11 +97,17 @@ def _component(kind):
     if kind == 'gaussian_initial':
         return GaussianInitial(_gaussian(B))
     if kind == 'gaussian_dynamics':
-        return GaussianLinearDynamics(_linear(B))
+        return GaussianLinearDynamics(
+            ControlledLinearGaussian.from_joint(_linear(B), 0),
+            jnp.zeros(B + (0, 0), dtype=jnp.float32),
+        )
     if kind == 'state_gaussian':
         return StateConditionedGaussian(_gaussian(B + (K,)))
     if kind == 'switching':
-        return GaussianLinearSwitchingDynamics(_linear(B + (K,)))
+        return GaussianLinearSwitchingDynamics(
+            ControlledLinearGaussian.from_joint(_linear(B + (K,)), 0),
+            jnp.zeros(B + (0, 0), dtype=jnp.float32),
+        )
     if kind == 'discrete_gaussian':
         return discrete.GaussianEmissions(_gaussian(B + (K,), O))
     if kind == 'discrete_poisson':

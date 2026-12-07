@@ -1,7 +1,11 @@
 import jax
 from jax import numpy as jnp
 
-from xxm.core.dists.gaussian import FullGaussian, FullLinearGaussian
+from xxm.core.dists.gaussian import (
+    ControlledLinearGaussian,
+    FullGaussian,
+    FullLinearGaussian,
+)
 from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import GaussianEmissions
 from xxm.core.latents.gaussian import GaussianInitial, GaussianLinearDynamics
@@ -16,11 +20,15 @@ def make_model() -> Model[GaussianEmissions]:
             ),
         ),
         dynamics=GaussianLinearDynamics(
-            dist=FullLinearGaussian.from_components(
-                jnp.array([[0.9, 0.1], [0.0, 0.8]]),
-                jnp.array([0.05, -0.05]),
-                jnp.array([[0.5, 0.05], [0.05, 0.4]]),
+            dist=ControlledLinearGaussian.from_joint(
+                FullLinearGaussian.from_components(
+                    jnp.array([[0.9, 0.1], [0.0, 0.8]]),
+                    jnp.array([0.05, -0.05]),
+                    jnp.array([[0.5, 0.05], [0.05, 0.4]]),
+                ),
+                0,
             ),
+            input_selector=jnp.zeros((0, 0)),
         ),
         emissions=ContinuousEmissionsCollection(
             (

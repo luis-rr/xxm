@@ -39,6 +39,8 @@ def test_selected_session_density_preserves_sequence_sum_and_model_batch():
             dynamics_coefficients=jnp.eye(1),
             dynamics_bias=jnp.zeros(1),
             dynamics_covariance=jnp.eye(1),
+            dynamics_input_coefficients=jnp.zeros((1, 0)),
+            dynamics_input_selector=jnp.zeros((0, 0)),
         )
     ).core
 

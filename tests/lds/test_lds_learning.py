@@ -16,7 +16,7 @@ def test_em_step_returns_a_model_and_finite_objective():
     objective = result.objective
 
     assert model.initial.dist.mean.shape == (2,)
-    assert model.dynamics.dist.affine.coefficients.shape == (2, 2)
+    assert model.dynamics.dist.linear.affine.coefficients.shape == (2, 2)
     assert np.isfinite(objective)
 
 
@@ -31,8 +31,8 @@ def test_em_step_is_jittable():
     jitted = jax.jit(em_step)(inferred, observations)
 
     np.testing.assert_allclose(
-        jitted.model.dynamics.dist.affine.coefficients,
-        eager.model.dynamics.dist.affine.coefficients,
+        jitted.model.dynamics.dist.linear.affine.coefficients,
+        eager.model.dynamics.dist.linear.affine.coefficients,
     )
     np.testing.assert_allclose(jitted.objective, eager.objective)
 

@@ -233,7 +233,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
         alignment: Affine,
     ) -> typing.Self:
         """Express continuous latent parameters in aligned coordinates."""
-        latent_dim = self.dynamics.dist.output_dim
+        latent_dim = self.dynamics.latent_dim
 
         batch.require_same_shape(
             alignment.batch_shape,

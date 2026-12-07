@@ -1,6 +1,6 @@
 """Canonical LDS parameter schema."""
 
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
 import jax
 
@@ -13,5 +13,6 @@ class LDSParams(TypedDict):
     dynamics_coefficients: jax.Array
     dynamics_bias: jax.Array
     dynamics_covariance: jax.Array
-    dynamics_input_coefficients: NotRequired[jax.Array]
+    dynamics_input_coefficients: jax.Array
+    dynamics_input_selector: jax.Array
     emissions: tuple[LinearGaussianParams | LinearPoissonParams, ...]

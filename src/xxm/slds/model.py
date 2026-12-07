@@ -142,7 +142,7 @@ def _sampling_inputs(
             raise ValueError('controlled SLDS sampling requires explicit inputs')
         values = jnp.empty(
             (*ls.batch_shape, ls.max_steps, 0),
-            dtype=model.dynamics.dist.affine.bias.dtype,
+            dtype=model.dynamics.dist.bias.dtype,
         )
     expected = (*ls.batch_shape, ls.max_steps, model.dynamics.input_dim)
     if values.shape != expected:
@@ -155,7 +155,7 @@ def _conditioned_dynamics(model: Model, inputs: jax.Array | None) -> FullLinearG
         if model.dynamics.input_dim != 0:
             raise ValueError('controlled SLDS dynamics require an input value')
         inputs = jnp.empty(
-            (*model.batch_shape, 0), dtype=model.dynamics.dist.affine.bias.dtype
+            (*model.batch_shape, 0), dtype=model.dynamics.dist.bias.dtype
         )
     return model.dynamics.conditional(jnp.asarray(inputs))
 
@@ -173,9 +173,10 @@ class SLDS(
 
     $$x_0 \mid z_0=k \sim \mathcal{N}(m_k,S_k), \qquad
     x_t \mid x_{t-1},z_t=k
-    \sim \mathcal{N}(A_kx_{t-1}+B_k u_{t-1} + b_k,Q_k).$$
+    \sim \mathcal{N}(A_kx_{t-1}+B_k G u_t + b_k,Q_k).$$
 
     For $t>0$, $z_t$ selects the dynamics generating $x_t$ from $x_{t-1}$.
+    The fixed selector $G$ picks the input channels driving the dynamics.
     Emission-specific facades bind the emission type and its initialization.
     """
 
@@ -186,7 +187,7 @@ class SLDS(
 
     @property
     def input_coefficients(self) -> jax.Array:
-        """Known-input dynamics coefficients $B_k$."""
+        """Selected-input dynamics coefficients $B_k$."""
         return self.core.dynamics.input_coefficients
 
     @property
@@ -197,7 +198,7 @@ class SLDS(
     @property
     def latent_dim(self) -> int:
         """Dimension $D_x$ of the continuous latent state."""
-        return self.core.dynamics.dist.output_dim
+        return self.core.dynamics.latent_dim
 
     def observation_dim(self, session: int | None = None) -> int:
         """Dimension $D_y$ of each observation."""
@@ -223,7 +224,8 @@ class SLDS(
             'latent_initial_covariances': self.core.latent_initial.dist.covariance,
             'dynamics_coefficients': self.core.dynamics.latent_coefficients,
             'dynamics_input_coefficients': self.core.dynamics.input_coefficients,
-            'dynamics_bias': self.core.dynamics.dist.affine.bias,
+            'dynamics_input_selector': self.core.dynamics.input_selector,
+            'dynamics_bias': self.core.dynamics.dist.bias,
             'dynamics_covariances': self.core.dynamics.dist.covariance,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
@@ -269,7 +271,8 @@ class SLDS(
                 ),
                 dynamics=GaussianLinearSwitchingDynamics.from_components(
                     latent_coefficients=params['dynamics_coefficients'],
-                    input_coefficients=params.get('dynamics_input_coefficients'),
+                    input_coefficients=params['dynamics_input_coefficients'],
+                    input_selector=params['dynamics_input_selector'],
                     bias=params['dynamics_bias'],
                     covariance=params['dynamics_covariances'],
                 ),

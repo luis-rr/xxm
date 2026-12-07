@@ -475,6 +475,18 @@ def align_array(
     return broadcast_array(values, query_shape, len(batch_shape))
 
 
+# TODO: move `batch_shape` to the first position in all helpers taking one; it
+# is the argument they share.
+def multiply_matvec(
+    matrices: jax.Array,  # (*B, O, I)
+    values: jax.Array,  # (*B, *Q, I)
+    batch_shape: ShapeT,
+) -> jax.Array:  # (*B, *Q, O)
+    """Multiply batched matrices with vectors carrying extra query axes."""
+    matrices = align_array(matrices, batch_shape, values.shape[:-1])
+    return jnp.einsum('...oi,...i->...o', matrices, values)
+
+
 def flatten_query(
     values: jax.Array,  # (*B, *Q, N)
     batch_shape: ShapeT,

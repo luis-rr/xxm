@@ -29,6 +29,7 @@ from xxm.core import batch
 from xxm.core.affine import Affine
 from xxm.core.data import Dataset, Sequences, WeightedObservations
 from xxm.core.dists.discrete import DiscreteChainMarginals
+from xxm.core.dists.gaussian import ControlledLinearGaussian
 from xxm.core.emissions import continuous, discrete
 from xxm.core.latents.gaussian import (
     GaussianInitial,
@@ -109,7 +110,10 @@ def test_from_latents_matches_independent_sequences(component_type):
     )
     args = (latents, observations) if has_observations else (latents,)
     kwargs: dict[str, typing.Any] = (
-        {'inputs': jnp.empty(B + (T, 0), dtype=latents.dtype)}
+        {
+            'inputs': jnp.empty(B + (T, 0), dtype=latents.dtype),
+            'input_selector': jnp.zeros(B + (0, 0), dtype=latents.dtype),
+        }
         if component_type is GaussianLinearDynamics
         else {}
     )
@@ -234,8 +238,9 @@ def test_unoccupied_states_retain_each_batchs_parameters(kind, component):
             data.weighted_observations() if isinstance(data, ARDataset) else data,
         )
     unused = np.asarray(jnp.arange(K) != active[..., None])
+    # Only the state-indexed parameters; a switching input selector has no state axis.
     for actual, current in zip(
-        jax.tree.leaves(fitted), jax.tree.leaves(component), strict=True
+        jax.tree.leaves(fitted.dist), jax.tree.leaves(component.dist), strict=True
     ):
         np.testing.assert_array_equal(
             np.asarray(actual)[unused], np.asarray(current)[unused]
@@ -245,7 +250,10 @@ def test_unoccupied_states_retain_each_batchs_parameters(kind, component):
 def test_representative_batched_fits_are_jittable():
     posterior = _continuous_posterior()
     assert GaussianInitial(_gaussian(B)).fit_params(posterior).batch_shape == B
-    dynamics = GaussianLinearDynamics(_linear(B))
+    dynamics = GaussianLinearDynamics(
+        ControlledLinearGaussian.from_joint(_linear(B), 0),
+        jnp.zeros(B + (0, 0), dtype=jnp.float32),
+    )
     inputs = Sequences.from_padded(
         jnp.empty((T, 0), dtype=posterior.means.dtype), Lengths.full((), T)
     )
