@@ -1,5 +1,6 @@
 """Gaussian distributions, conditionals, and paired moment representations."""
 
+import math
 import typing
 
 import jax
@@ -123,8 +124,9 @@ class FullGaussianNoise(batch.Batched):
 
         chol = jnp.linalg.cholesky(self.covariance)  # (*B, N, N)
 
+        query_size = math.prod(values.shape[len(self.batch_shape) : -1])
         columns = jnp.swapaxes(
-            batch.flatten_query(values, self.batch_shape),
+            values.reshape(self.batch_shape + (query_size, self.variable_dim)),
             -1,
             -2,
         )  # (*B, N, Q)
@@ -280,14 +282,6 @@ class FullGaussian(LocDist[FullGaussianNoise]):
         r"""Compute mean of $f(u)$ where $u \sim \text{self}$."""
         self._validate_affine_input(affine)
         return affine.apply(self.mean)
-
-    def affine_covariance(
-        self,
-        affine: Affine,
-    ) -> jax.Array:
-        r"""Compute covariance of $f(u)$ where $u \sim \text{self}$."""
-        self._validate_affine_input(affine)
-        return self.noise.congruence(affine.coefficients).covariance
 
     def affine_variance(
         self,
@@ -492,45 +486,6 @@ class FullLinearGaussian(AffineDist[FullGaussianNoise]):
 
         return self.noise.expected_log_prob(
             FullGaussian.from_moments(residual_mean, residual_covariance)
-        )
-
-    def expected_log_prob_broadcast(
-        self,
-        input: FullGaussian,
-        output: FullGaussian,
-        input_output_covariance: jax.Array,
-    ) -> jax.Array:
-        """Evaluate joint moments with receiver batch axes first.
-
-        Cross covariance stores Cov(input, output), with trailing shape (I, O).
-        """
-        # Gaussian input means may retain the conditional's tensor input shape.
-        input = FullGaussian.from_moments(
-            self.affine.flatten_input(input.mean), input.covariance
-        )
-        query_shape = input.batch_shape
-        batch.require_same_shape(
-            query_shape,
-            output.batch_shape,
-            input_output_covariance.shape[:-2],
-        )
-
-        model = self.broadcast(
-            query_shape,
-            axis=len(self.batch_shape),
-        )
-        input = input.broadcast(self.batch_shape)
-        output = output.broadcast(self.batch_shape)
-        input_output_covariance = jnp.broadcast_to(
-            input_output_covariance,
-            self.batch_shape + input_output_covariance.shape,
-        )
-        if self.input_ndim != 1:
-            input = input._replace(loc=self.affine.unflatten_input(input.mean))
-        return model.expected_log_prob(
-            input,
-            output,
-            input_output_covariance,
         )
 
 

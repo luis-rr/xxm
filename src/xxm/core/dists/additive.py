@@ -99,7 +99,7 @@ class LocDist(batch.Batched, typing.Generic[NoiseT]):
 
     def mixture_mean(self, weights: jax.Array, *, axis: int) -> jax.Array:
         """Compute a mixture mean over an explicit, aligned batch axis."""
-        return batch.weighted_sum(self.loc, weights, self.batch_shape, axis)
+        return batch.weighted_sum(self.loc, weights, axis)
 
     def entropy(self) -> jax.Array:  # (*B,)
         """Differential entropy, which does not depend on the location."""

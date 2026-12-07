@@ -20,15 +20,3 @@ class TemporalVariable(
     ) -> Sequences:
         """Sample temporal values."""
         ...
-
-
-class ShiftableVariable(
-    batch.VariableBatchable,
-    typing.Protocol,
-):
-    """Variable-batchable object closed under constant coordinate shifts."""
-
-    def shift_variables(
-        self,
-        offset: jax.Array,
-    ) -> typing.Self: ...

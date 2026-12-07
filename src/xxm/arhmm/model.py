@@ -80,7 +80,6 @@ def _observation_mean(
     return batch.weighted_sum(
         emissions.conditional_mean(predictors, inputs),  # (*B, T-L, K, D_y)
         state_probs,
-        state_probs.shape,
         axis=-1,
     )
 

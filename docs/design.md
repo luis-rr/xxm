@@ -145,7 +145,7 @@ When an object supports object-specific meaningful dimensions, operations on tho
 
 The main operation should generally come first and the qualifier second. This keeps related operations grouped naturally in autocomplete and makes the distinction between generic batch manipulation and object-specific structure explicit.
 
-The same principle applies to specialized variants of mathematical operations: the base operation remains first and the qualifier describes the special behavior, as in `expected_log_prob` and `expected_log_prob_broadcast`.
+The same principle applies to specialized variants of mathematical operations: the base operation remains first and the qualifier describes the special behavior, as in `log_prob` and `log_prob_broadcast`.
 
 Names with semantic meaning such as `permute_states` are appropriate only when states are intrinsic to that abstraction. Generic core objects should not acquire such names merely because a model family happens to interpret one of their batch axes as states.
 

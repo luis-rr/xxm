@@ -22,7 +22,6 @@ StateT = typing.TypeVar(
     bound=FitState,
 )
 DataT = typing.TypeVar('DataT')
-PytreeT = typing.TypeVar('PytreeT')
 
 
 class Fit(typing.NamedTuple, typing.Generic[StateT]):

@@ -87,7 +87,7 @@ class Poisson(batch.Batched):
 
     def mixture_mean(self, weights: jax.Array, *, axis: int) -> jax.Array:
         """Compute a mixture mean over an explicit, aligned batch axis."""
-        return batch.weighted_sum(self.rates, weights, self.batch_shape, axis)
+        return batch.weighted_sum(self.rates, weights, axis)
 
 
 class LinearPoisson(batch.Batched):

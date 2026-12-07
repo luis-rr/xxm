@@ -92,13 +92,6 @@ class ArbitraryMask(batch.Batched, register=False):
             axis=-1,
         )
 
-    def align_batch(self, batch_shape):
-        batch.require_same_shape(self.batch_shape, batch_shape)
-        return self
-
-    def flatten(self) -> typing.Self:
-        return self.reshape((-1,))
-
     def adjacent_pairs(self) -> typing.Self:
         """Require both adjacent entries, retaining the structural batch shape."""
         return self._unchecked(self.values[..., :-1] & self.values[..., 1:])

@@ -233,17 +233,12 @@ class GaussianPotential(batch.Batched):
 
     def weighted_sum(self, weights: jax.Array, *, axis: int) -> typing.Self:
         """Sum log potentials over an explicit, aligned batch axis."""
-        batch_shape = self.batch_shape
         return self.__class__(
-            precision_blocks=batch.weighted_sum(
-                self.precision_blocks, weights, batch_shape, axis
-            ),
+            precision_blocks=batch.weighted_sum(self.precision_blocks, weights, axis),
             information_vectors=batch.weighted_sum(
-                self.information_vectors, weights, batch_shape, axis
+                self.information_vectors, weights, axis
             ),
-            log_constant=batch.weighted_sum(
-                self.log_constant, weights, batch_shape, axis
-            ),
+            log_constant=batch.weighted_sum(self.log_constant, weights, axis),
         )
 
     def log_potential(self, values: jax.Array) -> jax.Array:
@@ -317,15 +312,6 @@ class GaussianPotential(batch.Batched):
                 mean,
             )
             + constant
-        )
-
-    def expected_log_potential_broadcast(
-        self, mean: jax.Array, second_moment: jax.Array
-    ) -> jax.Array:
-        """Evaluate all moment tuples with receiver batch axes first."""
-        return self.expected_log_potential(
-            jnp.broadcast_to(mean, self.batch_shape + mean.shape),
-            jnp.broadcast_to(second_moment, self.batch_shape + second_moment.shape),
         )
 
     def scale(
@@ -465,26 +451,13 @@ class GaussianPairPotential(batch.Batched):
 
     def weighted_sum(self, weights: jax.Array, *, axis: int) -> typing.Self:
         """Sum log potentials over an explicit, aligned batch axis."""
-        batch_shape = self.batch_shape
         return self.__class__(
-            left_precision=batch.weighted_sum(
-                self.left_precision, weights, batch_shape, axis
-            ),
-            right_precision=batch.weighted_sum(
-                self.right_precision, weights, batch_shape, axis
-            ),
-            lower_precision=batch.weighted_sum(
-                self.lower_precision, weights, batch_shape, axis
-            ),
-            left_information=batch.weighted_sum(
-                self.left_information, weights, batch_shape, axis
-            ),
-            right_information=batch.weighted_sum(
-                self.right_information, weights, batch_shape, axis
-            ),
-            log_constant=batch.weighted_sum(
-                self.log_constant, weights, batch_shape, axis
-            ),
+            left_precision=batch.weighted_sum(self.left_precision, weights, axis),
+            right_precision=batch.weighted_sum(self.right_precision, weights, axis),
+            lower_precision=batch.weighted_sum(self.lower_precision, weights, axis),
+            left_information=batch.weighted_sum(self.left_information, weights, axis),
+            right_information=batch.weighted_sum(self.right_information, weights, axis),
+            log_constant=batch.weighted_sum(self.log_constant, weights, axis),
         )
 
     def log_potential(
@@ -613,16 +586,6 @@ class GaussianPairPotential(batch.Batched):
             )
             + self.log_constant
         )
-
-    def expected_log_potential_broadcast(self, posterior: PairedGaussian) -> jax.Array:
-        """Evaluate all joint moments with receiver batch axes first."""
-        posterior_batch = posterior.batch_shape
-        potential = self.broadcast(
-            posterior_batch,
-            axis=len(self.batch_shape),
-        )
-        posterior = posterior.broadcast(self.batch_shape)
-        return potential.expected_log_potential(posterior)
 
     def scale(
         self,

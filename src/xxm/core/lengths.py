@@ -108,9 +108,6 @@ class Lengths(batch.Batched):
             )
         )
 
-    def flatten(self) -> typing.Self:
-        return self.reshape((-1,))
-
     def shift(
         self,
         offset: int,
@@ -119,9 +116,6 @@ class Lengths(batch.Batched):
 
     def clip_min(self, v: int) -> typing.Self:
         return type(self)(jnp.maximum(self.values, v))
-
-    def clip_max(self, v: int) -> typing.Self:
-        return type(self)(jnp.minimum(self.values, v))
 
 
 LengthsLike = int | typing.Sequence[int] | Lengths

@@ -80,7 +80,7 @@ def test_mask_flatten_preserves_type_and_values(kind):
         'arbitrary': lengths.to_mask(3),
         'lengths': lengths,
     }[kind]
-    flat = jax.jit(lambda m: m.flatten())(mask)
+    flat = jax.jit(lambda m: m.reshape((-1,)))(mask)
     assert type(flat) is type(mask)
     assert flat.batch_shape == (6,)
     np.testing.assert_array_equal(

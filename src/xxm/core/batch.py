@@ -409,10 +409,6 @@ def validate_selection(index: SelT, shape: ShapeT) -> None:
             )
 
 
-def iter_keys(batch_shape: ShapeT) -> typing.Iterator[tuple[int, ...]]:
-    return itertools.product(*(range(size) for size in batch_shape))
-
-
 def insertion(shape, axis: int, ndim: int) -> tuple[ShapeT, int]:
     """Normalize inserted batch sizes and their position."""
     shape = (shape,) if isinstance(shape, int) else tuple(shape)
@@ -506,25 +502,14 @@ def multiply_matvec(
     return jnp.einsum('...oi,...i->...o', matrices, values)
 
 
-def flatten_query(
-    values: jax.Array,  # (*B, *Q, N)
-    batch_shape: ShapeT,
-) -> jax.Array:  # (*B, Q, N)
-    """Merge the query axes between a batch prefix and one trailing event axis."""
-    query_shape = split_prefix(values.shape[:-1], batch_shape, name='values shape')
-    return values.reshape(batch_shape + (math.prod(query_shape), values.shape[-1]))
-
-
 def weighted_sum(
     values: jax.Array,
     weights: jax.Array,
-    batch_shape: ShapeT,
     axis: int,
 ) -> jax.Array:
-    """Reduce one explicit batch axis with matching, unnormalized weights."""
-    axis = axis_index(axis, len(batch_shape))
-    require_same_shape(batch_shape, weights.shape)
-    split_prefix(values.shape, batch_shape, name='values shape')
+    """Reduce one batch axis with unnormalized weights shaped like the batch."""
+    axis = axis_index(axis, weights.ndim)
+    split_prefix(values.shape, weights.shape, name='values shape')
     return jnp.sum(
         values * expand_trailing(weights, values.ndim),
         axis=axis,

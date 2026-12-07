@@ -6,6 +6,7 @@ import typing
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from xxm.core import batch, display
 from xxm.core.io import hdf5
@@ -13,8 +14,6 @@ from xxm.core.lengths import FillT, Lengths, LengthsSpec
 from xxm.core.mask import ArbitraryMask
 
 logger = logging.getLogger(__name__)
-
-BatchableT = typing.TypeVar('BatchableT', bound=batch.Batchable)
 
 
 def _require_matching_lengths(values, observations, *, name: str) -> None:
@@ -117,24 +116,6 @@ class WeightedObservations(batch.Batched):
         data.validate()
 
         return data
-
-    def unpack_sequence(
-        self,
-    ) -> tuple[jax.Array, jax.Array]:
-        """
-        Return one raw sequence `(T, D_y)` and its weights `(T,)`.
-
-        Scalar and singleton-batched weighted observations are accepted.
-        """
-        if self.batch_shape == ():
-            return self.values, self.weights
-
-        if self.batch_shape == (1,):
-            return self.values[0], self.weights[0]
-
-        raise ValueError(
-            'unpack_sequence requires scalar or singleton-batched observations'
-        )
 
     def astype(
         self,
@@ -270,11 +251,6 @@ class Sequences(batch.Batched, register=False):
         """Return values with layout `(T, *B, *E)` for temporal kernels."""
         return jnp.moveaxis(self.values, self.time_axis, 0)
 
-    @property
-    def lengths_spec(self) -> LengthsSpec:
-        """Number of timesteps."""
-        return LengthsSpec(self.lengths, max_steps=self.max_steps)
-
     def validate(self) -> None:
         """Validate temporal storage shape."""
 
@@ -348,11 +324,7 @@ class Sequences(batch.Batched, register=False):
             if sequence.event_shape != event_shape:
                 raise ValueError('sequences must share an event shape')
 
-        _, axis = batch.insertion(
-            (len(sequences),),
-            axis,
-            len(batch_shape),
-        )
+        axis = batch.axis_index(axis, len(batch_shape) + 1)
         max_steps = max(sequence.max_steps for sequence in sequences)
 
         return cls._unchecked(
@@ -395,7 +367,7 @@ class Sequences(batch.Batched, register=False):
         varies fastest. An unbatched sequence yields index `()` once, and an
         empty batch yields no items. Arrays use the default squeezing of `get`.
         """
-        for index in batch.iter_keys(self.batch_shape):
+        for index in np.ndindex(*self.batch_shape):
             yield index, self.get(index)
 
     def pad_time(self, max_steps: int) -> typing.Self:
@@ -467,11 +439,6 @@ class Dataset(batch.Batched, register=False):
     def lengths(self) -> Lengths:
         """Observation/input valid-prefix lengths `(*B,)`."""
         return self.observations.lengths
-
-    @property
-    def lengths_spec(self) -> LengthsSpec:
-        """Observation/input valid-prefix lengths `(*B,)`."""
-        return LengthsSpec(self.observations.lengths, self.max_steps)
 
     @property
     def max_steps(self) -> int:
@@ -659,11 +626,7 @@ class Dataset(batch.Batched, register=False):
         if not datasets:
             raise ValueError('datasets must contain at least one item')
 
-        _, axis = batch.insertion(
-            (len(datasets),),
-            axis,
-            len(datasets[0].batch_shape),
-        )
+        axis = batch.axis_index(axis, len(datasets[0].batch_shape) + 1)
 
         observations = Sequences.stack(
             [data.observations for data in datasets],
