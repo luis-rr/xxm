@@ -88,7 +88,7 @@ class EmissionsCollection(
     ) -> typing.Self:
         """Split pooled posterior and fit each emission across its sequences."""
 
-        posteriors = batch.Partition.split_like(
+        posteriors = batch.Partition.split_by(
             data,
             posterior,
             axis=len(self.batch_shape),
@@ -121,7 +121,7 @@ class EmissionsCollection(
         """
         return tuple(
             session.broadcast(self.batch_shape, axis=0).values
-            for session in batch.Partition.split_like(data, inputs, axis=0)
+            for session in batch.Partition.split_by(data, inputs, axis=0)
         )
 
     def get(self, session: int | None = None) -> EmissionT:
@@ -194,7 +194,7 @@ class ContinuousEmissionsCollection(
         observations: WOCollection,
         latents: jax.Array,
     ) -> GaussianPotential:
-        latents_split = batch.Partition.split_like(
+        latents_split = batch.Partition.split_by(
             observations,
             latents,
             axis=len(self.batch_shape),
@@ -217,7 +217,7 @@ class ContinuousEmissionsCollection(
         observations: WOCollection,
         latents: jax.Array,
     ) -> jax.Array:
-        latents_split = batch.Partition.split_like(
+        latents_split = batch.Partition.split_by(
             observations,
             latents,
             axis=len(self.batch_shape),
@@ -238,7 +238,7 @@ class ContinuousEmissionsCollection(
         observations: WOCollection,
         posterior: GaussianMarginals,
     ) -> jax.Array:
-        posterior_split = batch.Partition.split_like(
+        posterior_split = batch.Partition.split_by(
             observations,
             posterior,
             axis=len(self.batch_shape),

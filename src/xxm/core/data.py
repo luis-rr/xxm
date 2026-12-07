@@ -916,7 +916,7 @@ class DatasetCollection(typing.NamedTuple):
 
     @property
     def partition(self) -> batch.Partition:
-        return batch.Partition(tuple(data.batch_shape[0] for data in self.datasets))
+        return batch.Partition.from_batchables(self.datasets)
 
     @property
     def max_steps(self) -> int:

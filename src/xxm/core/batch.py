@@ -584,20 +584,20 @@ class Partition(typing.NamedTuple):
 
     sizes: tuple[int, ...]
 
-    # TODO rethink name
     @classmethod
-    def split_like(
+    def split_by(
         cls,
         data: typing.Sequence[Batchable],
         tree: _TreeT,
         *,
         axis: int,
     ) -> tuple[_TreeT, ...]:
-
+        """Split `tree` along `axis` into segments sized like the leading batch axes of `data`."""
         return cls.from_batchables(data).split(tree, axis=axis)
 
     @classmethod
     def from_batchables(cls, data: typing.Sequence[Batchable]) -> typing.Self:
+        """Sizes of the leading batch axes of `data`."""
         return cls(tuple(item.batch_shape[0] for item in data))
 
     @property
