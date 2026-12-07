@@ -2,7 +2,9 @@ r"""Autoregressive emission models for state-conditional variables with history 
 
 For observation time $t=L,\ldots,T-1$ and state $z_{t-L}=k$, the predictor is
 
-$$\eta_t^{(k)} = b_k + \sum_{\ell=1}^L A_{k,\ell} y_{t-\ell}.$$
+$$\eta_t^{(k)} = b_k + \sum_{\ell=1}^L A_{k,\ell} y_{t-\ell} + V_k G u_t,$$
+
+with known inputs $u_t$ read through a fixed selector $G$.
 
 Gaussian emissions: $y_t \sim \mathcal{N}(\eta_t^{(k)}, R_k)$.
 
@@ -22,6 +24,7 @@ import jax.numpy as jnp
 
 from xxm.core import batch
 from xxm.core.data import Sequences
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.discrete import DiscreteMarginals
 from xxm.core.dists.gaussian import (
     DiagonalGaussian,
@@ -33,6 +36,7 @@ from xxm.core.dists.gaussian import (
 )
 from xxm.core.dists.poisson import LinearPoisson, Poisson
 from xxm.core.emissions.collection import EmissionsCollection
+from xxm.core.latents.controlled import Controlled
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import poisson as poisson_fit
 from xxm.core.optim.batch import filter_valid_batches
@@ -83,48 +87,50 @@ def _fit_ar_model(
     return typing.cast(ConditionalDistT, fitted)
 
 
+def covariate_from_joint(
+    joint: ConditionalDistT,
+    selected_dim: int,
+) -> CovariateLinear[ConditionalDistT]:
+    """Split a fit on `[flattened lags, selected inputs]`, restoring lags `(L, D_y)`."""
+    observation_dim = joint.output_dim
+    num_lags = (joint.input_size - selected_dim) // observation_dim
+
+    fitted = CovariateLinear.from_joint(joint, selected_dim)
+
+    return fitted._replace(
+        linear=fitted.linear.reshape_input((num_lags, observation_dim))
+    )
+
+
 class AREmissions(
-    typing.NamedTuple,
+    Controlled[CovariateLinear[ConditionalDistT]],
     typing.Generic[ConditionalDistT],
 ):
     r"""
     State-dependent autoregressive emissions with structured lagged inputs.
 
-    The conditional model maps predictors of shape $(L,D_y)$ to outputs of
-    shape $(D_y,)$. Predictors are ordered from most recent to oldest,
-    ``(y[t-1], ..., y[t-L])``. For an affine conditional model, coefficients
-    therefore have shape $(*B,K,D_y,L,D_y)$.
+    `dist` is batched `(*B, K)`. Its linear part maps lagged predictors of
+    shape $(L,D_y)$ to outputs of shape $(D_y,)$; its covariate coefficients
+    $V_k$ act on the selected inputs $G u_t$ at the target time. Predictors are
+    ordered from most recent to oldest, ``(y[t-1], ..., y[t-L])``, so the lag
+    coefficients have shape $(*B,K,D_y,L,D_y)$.
 
-    Likelihood and fitting methods receive prepared autoregressive rows.
-    Posterior index $r$ corresponds to `data.targets[r]`, or raw observation
-    `observations[L+r]`, after the fixed conditioning history.
+    Likelihood and fitting methods receive prepared autoregressive rows and
+    inputs on the same compact timeline. Posterior index $r$ corresponds to
+    `data.targets[r]`, or raw observation `observations[L+r]`, after the fixed
+    conditioning history.
 
     Autonomous sampling uses an all-zero history. Conditional continuation
     sampling accepts an explicit chronological history, ordered from oldest
     to most recent.
     """
 
-    dist: ConditionalDistT  # underlying batch (*B, K); input shape (L, D_y)
+    __slots__ = ()
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
         assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:
@@ -140,18 +146,20 @@ class AREmissions(
     @property
     def num_lags(self) -> int:
         """Number of autoregressive lags $L$."""
-        if len(self.dist.input_shape) != 2:
+        input_shape = self.dist.linear.input_shape
+
+        if len(input_shape) != 2:
             raise ValueError(
                 'autoregressive emissions require model input shape (L, N); '
-                f'got {self.dist.input_shape}'
+                f'got {input_shape}'
             )
 
-        num_lags, input_dim = self.dist.input_shape
+        num_lags, input_dim = input_shape
 
         if input_dim != self.observation_dim:
             raise ValueError(
                 'autoregressive input variable dimension must match output '
-                f'dimension; got input shape {self.dist.input_shape} '
+                f'dimension; got input shape {input_shape} '
                 f'and output dimension {self.observation_dim}'
             )
 
@@ -161,97 +169,104 @@ class AREmissions(
     def conditional(
         self: 'AREmissions[FullLinearGaussian]',
         predictors: jax.Array,
+        inputs: jax.Array,
     ) -> FullGaussian: ...
 
     @typing.overload
     def conditional(
         self: 'AREmissions[DiagonalLinearGaussian]',
         predictors: jax.Array,
+        inputs: jax.Array,
     ) -> DiagonalGaussian: ...
 
     @typing.overload
     def conditional(
         self: 'AREmissions[LinearGaussian]',
         predictors: jax.Array,
+        inputs: jax.Array,
     ) -> Gaussian: ...
 
     @typing.overload
     def conditional(
         self: 'AREmissions[LinearPoisson]',
         predictors: jax.Array,
+        inputs: jax.Array,
     ) -> Poisson: ...
 
     @typing.overload
     def conditional(
         self: 'AREmissions[ConditionalDistT]',
         predictors: jax.Array,
+        inputs: jax.Array,
     ) -> Gaussian | Poisson: ...
 
     def conditional(
         self,
-        predictors: jax.Array,
+        predictors: jax.Array,  # (*B, T-L, L, D_y)
+        inputs: jax.Array,  # (*B, T-L, D_u)
     ) -> Gaussian | Poisson:
         """Conditional distribution for each modeled time point and state."""
-        values = batch.broadcast_array(
-            predictors, (self.num_states,), axis=len(self.batch_shape)
-        )  # (*B, K, T-L, L, D_y)
-        conditional = self.dist.conditional(values)
+        values = self._state_predictors(predictors, inputs)  # (*B, K, T-L, P)
+        conditional = self.dist.joint().conditional(values)
+
         return conditional.move_axis(len(self.batch_shape), -1)  # (*B, T-L, K)
 
     def conditional_mean(
         self,
         predictors: jax.Array,  # (*B, T-L, L, D_y)
+        inputs: jax.Array,  # (*B, T-L, D_u)
     ) -> jax.Array:  # (*B, T-L, K, D_y)
         """Conditional mean for each modeled time point and state.
 
         Unlike `conditional(...).mean`, this never builds per-step covariances.
         """
-        state_axis = len(self.batch_shape)
-        values = batch.broadcast_array(
-            predictors, (self.num_states,), axis=state_axis
-        )  # (*B, K, T-L, L, D_y)
-        return jnp.moveaxis(self.dist.conditional_mean(values), state_axis, -2)
+        values = self._state_predictors(predictors, inputs)  # (*B, K, T-L, P)
+        means = self.dist.joint().conditional_mean(values)
+
+        return jnp.moveaxis(means, len(self.batch_shape), -2)
 
     def log_likelihoods(
         self,
         data: ARWeightedObservations,
+        inputs: jax.Array,  # (*B, T-L, D_u)
     ) -> jax.Array:
         """Evaluate complete-window AR likelihoods for every state."""
-
         observations = data.observations
         state_axis = len(self.batch_shape)
 
-        predictors = batch.broadcast_array(
-            data.safe_predictors(), (self.num_states,), axis=state_axis
-        )  # (*B, K, T-L, L, D_y)
+        predictors = self._state_predictors(data.safe_predictors(), inputs)
         values = batch.broadcast_array(
-            observations.safe_values(), (self.num_states,), axis=state_axis
+            observations.safe_values(),
+            (self.num_states,),
+            axis=state_axis,
         )  # (*B, K, T-L, D_y)
 
-        log_probs = jnp.moveaxis(
-            self.dist.log_prob(predictors, values), state_axis, -1
-        )  # (*B, T-L, K)
+        log_probs = self.dist.joint().log_prob(predictors, values)  # (*B, K, T-L)
 
-        return observations.safe_aligned(log_probs)
+        return observations.safe_aligned(jnp.moveaxis(log_probs, state_axis, -1))
 
     def compute_potential(
         self,
         data: ARWeightedObservations,
+        inputs: jax.Array,  # (*B, T-L, D_u)
     ) -> DiscretePotential:
         """Construct neutral factors where an AR row is not observable."""
         return DiscretePotential(
-            log_values=self.log_likelihoods(data),
+            log_values=self.log_likelihoods(data, inputs),
         )
 
     def fit_params(
         self,
         posterior: DiscreteMarginals,
         data: ARWeightedObservations,
+        inputs: jax.Array,  # (*B, *R, T-L, D_u)
         ridge: float | None = None,
         covariance_floor=gaussian_fit.DEFAULT_COV_FLOOR,
     ) -> typing.Self:
-        """Fit AR emissions while preserving the receiver model batch."""
+        """Fit AR emissions on lagged predictors and selected inputs.
 
+        Preserves the receiver model batch; further batch axes are pooled.
+        """
         replicate_shape = batch.split_prefix(
             data.batch_shape,
             self.batch_shape,
@@ -269,9 +284,8 @@ class AREmissions(
             )
 
         observations = data.observations
-        predictors = data.safe_predictors()
+        predictors = self._joint_predictors(data.safe_predictors(), inputs)
         targets = observations.safe_values()
-
         weights = posterior.state_probs * observations.weights[..., None]
 
         sample_shape = (
@@ -305,8 +319,8 @@ class AREmissions(
             weights_i,
             current_i,
         ):
-            fitted = _fit_ar_model(
-                dist=current_i,
+            joint = _fit_ar_model(
+                dist=current_i.joint(),
                 inputs=predictors_i,
                 outputs=targets_i,
                 weights=weights_i,
@@ -315,7 +329,7 @@ class AREmissions(
             )
 
             return filter_valid_batches(
-                fitted,
+                covariate_from_joint(joint, self.selected_dim),
                 current_i,
                 weights_i,
                 min_expected_count=1.0,
@@ -348,12 +362,14 @@ class AREmissions(
         key: jax.Array,
         states: Sequences,
         initial_history: jax.Array,
+        inputs: Sequences,
     ) -> Sequences:
         """
         Sample a continuation conditional on an explicit observation history.
 
         `initial_history` has shape $(*B,L,D_y)$ and is chronological, from
-        oldest to most recent. Only newly generated observations are returned.
+        oldest to most recent. `inputs` share the timeline of `states`. Only
+        newly generated observations are returned.
         """
         batch.require_same_shape(self.batch_shape, states.batch_shape)
 
@@ -375,15 +391,19 @@ class AREmissions(
         # Conditional predictors are ordered most recent to oldest.
         history = initial_history[..., ::-1, :]
 
-        def step(carry, state):
+        def step(carry, args):
             history, key = carry
+            state, step_inputs = args
 
             key, key_observation = jax.random.split(key)
 
             selected = batch.take_along_last_batch(
-                self.dist, self.dist.batch_shape, state
+                self.dist,
+                self.dist.batch_shape,
+                state,
             )
-            observation = selected.sample(key_observation, history)
+            predictors = self._joint_predictors(history, step_inputs)
+            observation = selected.joint().sample(key_observation, predictors)
 
             history = jnp.concatenate(
                 [
@@ -398,7 +418,10 @@ class AREmissions(
         _, observations = jax.lax.scan(
             step,
             (history, key),
-            states.time_major(),
+            (
+                states.time_major(),
+                inputs.time_major(),
+            ),
         )
 
         return Sequences.from_padded(jnp.moveaxis(observations, 0, -2), states.lengths)
@@ -407,6 +430,7 @@ class AREmissions(
         self,
         key: jax.Array,
         states: Sequences,
+        inputs: Sequences,
     ) -> Sequences:
         """
         Sample observations autonomously from a zero prehistory.
@@ -427,6 +451,29 @@ class AREmissions(
             key,
             states,
             initial_history,
+            inputs,
+        )
+
+    def _joint_predictors(
+        self,
+        predictors: jax.Array,  # (*B, *Q, L, D_y)
+        inputs: jax.Array,  # (*B, *Q, D_u)
+    ) -> jax.Array:  # (*B, *Q, L D_y + D_s)
+        """Flattened lags followed by the selected inputs."""
+        lags = predictors.reshape(*predictors.shape[:-2], -1)
+
+        return jnp.concatenate([lags, self.selected_inputs(inputs)], axis=-1)
+
+    def _state_predictors(
+        self,
+        predictors: jax.Array,  # (*B, T-L, L, D_y)
+        inputs: jax.Array,  # (*B, T-L, D_u)
+    ) -> jax.Array:  # (*B, K, T-L, L D_y + D_s)
+        """Joint predictors replicated over states."""
+        return batch.broadcast_array(
+            self._joint_predictors(predictors, inputs),
+            (self.num_states,),
+            axis=len(self.batch_shape),
         )
 
 
@@ -447,29 +494,41 @@ class AREmissionsCollection(
         self,
         posterior: DiscreteMarginals,
         observations: ARWOCollection,
+        inputs: Sequences,
     ) -> typing.Self:
+        session_inputs = self._session_inputs(observations, inputs)
+
         return self._fit_params(
             posterior,
             observations,
-            lambda emission, q, obs: emission.fit_params(q, obs),
+            lambda emission, q, obs, i: emission.fit_params(q, obs, session_inputs[i]),
         )
 
     def compute_potential(
         self,
         observations: ARWOCollection,
+        inputs: Sequences,
     ) -> DiscretePotential:
+        session_inputs = self._session_inputs(observations, inputs)
+
         return self._compute_potential(
             observations,
-            lambda emission, obs: emission.compute_potential(obs),
+            lambda emission, obs, i: emission.compute_potential(
+                obs,
+                session_inputs[i],
+            ),
         )
 
     def log_likelihoods(
         self,
         observations: ARWOCollection,
+        inputs: Sequences,
     ) -> jax.Array:
+        session_inputs = self._session_inputs(observations, inputs)
+
         values = self._dispatch(
             observations,
-            lambda emission, obs, _: emission.log_likelihoods(obs),
+            lambda emission, obs, i: emission.log_likelihoods(obs, session_inputs[i]),
         )
 
         return jnp.concatenate(

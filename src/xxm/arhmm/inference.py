@@ -41,6 +41,7 @@ class Potentials(typing.NamedTuple):
 
         observation = model.emissions.compute_potential(
             data.weighted_observations(),
+            data.pool_inputs(),
         )
 
         return cls(

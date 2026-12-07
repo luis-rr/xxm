@@ -130,6 +130,8 @@ def test_arhmm_inferred_conditionals_forward_session():
                     'coefficients': jnp.ones((1, 1, 1, 1)),
                     'bias': jnp.full((1, 1), 2.0),
                     'covariance': jnp.ones((1, 1, 1)),
+                    'input_coefficients': jnp.zeros((1, 1, 0)),
+                    'input_selector': jnp.zeros((0, 0)),
                 },
             ),
         )

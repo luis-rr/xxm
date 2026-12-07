@@ -37,6 +37,22 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
 
         return cls(joint._replace(affine=affine), input_coefficients)
 
+    def joint(self) -> LinearT:
+        """Conditional on the vector `[u, w]`, with `u` flattened; inverse of `from_joint`.
+
+        Evaluating it on joint values avoids per-query copies of the coefficients.
+        """
+        affine = self.linear.affine
+        coefficients = jnp.concatenate(
+            [
+                affine.coefficients_flat,
+                self.input_coefficients,
+            ],
+            axis=-1,
+        )
+
+        return self.linear._replace(affine=affine._replace(coefficients=coefficients))
+
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape."""

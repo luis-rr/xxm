@@ -144,7 +144,7 @@ class Model(
             self.emissions.get(session), inputs
         )
 
-        observations = emissions.sample(key_observations, states)
+        observations = emissions.sample(key_observations, states, inputs)
 
         return Sample(
             states=states,
@@ -181,6 +181,7 @@ class Model(
             key_observations,
             states,
             initial_history,
+            inputs,
         )
 
         return Sample(
@@ -216,5 +217,6 @@ class Model(
             emissions=self.emissions.fit_params(
                 posterior,
                 data.weighted_observations(),
+                data.pool_inputs(),
             ),
         )

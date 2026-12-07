@@ -189,7 +189,8 @@ def init_from_arhmm(
     if arhmm.num_lags != 1:
         raise ValueError('SLDS initialization requires a lag-1 Gaussian AR-HMM')
 
-    dist = arhmm.emissions.single().dist
+    ar_emissions = arhmm.emissions.single()
+    dist = ar_emissions.dist
 
     if len(emissions.emissions) != len(pseudo_latents.datasets):
         raise ValueError(
@@ -253,15 +254,13 @@ def init_from_arhmm(
         covariance_floor=covariance_floor,
     )
 
+    # The lag-1 regression on x[t-1] and the selected inputs becomes the dynamics.
     dynamics = GaussianLinearSwitchingDynamics(
-        dist=CovariateLinear.from_joint(
-            _full_dynamics(dist).reshape_input((dist.output_dim,)),
-            0,
+        dist=CovariateLinear(
+            _full_dynamics(dist.linear).reshape_input((dist.output_dim,)),
+            dist.input_coefficients,
         ),
-        input_selector=jnp.zeros(
-            (0, pseudo_latents.input_dim),
-            dtype=dist.dtype,
-        ),
+        input_selector=ar_emissions.input_selector,
     )
 
     return Model(

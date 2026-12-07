@@ -53,6 +53,30 @@ class LinearPoissonParams(TypedDict):
     bias: jax.Array
 
 
+class InputParams(TypedDict):
+    """Covariate coefficients and the fixed selector of a controlled component."""
+
+    input_coefficients: jax.Array
+    input_selector: jax.Array
+
+
+class ControlledFullLinearGaussianParams(FullLinearGaussianParams, InputParams):
+    pass
+
+
+class ControlledDiagonalLinearGaussianParams(DiagonalLinearGaussianParams, InputParams):
+    pass
+
+
+ControlledLinearGaussianParams = (
+    ControlledFullLinearGaussianParams | ControlledDiagonalLinearGaussianParams
+)
+
+
+class ControlledLinearPoissonParams(LinearPoissonParams, InputParams):
+    pass
+
+
 def gaussian_to_params(
     dist: Gaussian,
 ) -> GaussianParams:

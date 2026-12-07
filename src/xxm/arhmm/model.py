@@ -12,6 +12,7 @@ from xxm.core import batch
 from xxm.core import facade as _facade
 from xxm.core.data import DatasetCollection, Sequences
 from xxm.core.dists import io as dists_io
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.gaussian import (
     LinearGaussian,
     TemporalGaussian,
@@ -70,12 +71,14 @@ def _sampling_history(
 def _observation_mean(
     emissions: AREmissions[typing.Any],
     predictors: jax.Array,  # (*B, T-L, L, D_y)
+    inputs: jax.Array,  # (*B, T-L, D_u)
     state_probs: jax.Array,  # (*B, T-L, K)
 ) -> jax.Array:  # (*B, T-L, D_y)
     """Mix per-state conditional means by state probabilities."""
     emissions = emissions.broadcast(state_probs.shape[:-2])
+
     return batch.weighted_sum(
-        emissions.conditional_mean(predictors),  # (*B, T-L, K, D_y)
+        emissions.conditional_mean(predictors, inputs),  # (*B, T-L, K, D_y)
         state_probs,
         state_probs.shape,
         axis=-1,
@@ -154,6 +157,7 @@ class ARHMM(
         return _observation_mean(
             self.core.emissions.get(session),
             prepared.predictors,
+            prepared.inputs.values,
             posterior.state_probs,
         )
 
@@ -318,11 +322,12 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
     $$y_{L+s}\mid z_s=k,y_{L+s-1:L+s-L}
     \sim\mathcal{N}\left(b_k+\sum_{\ell=1}^L A_{k,\ell}y_{L+s-\ell},R_k\right).$$
 
-    `states.affine` stores the AR coefficients and biases; `states.noise`
-    stores $R_k$, diagonal or full.
+    `states.linear.affine` stores the AR coefficients and biases,
+    `states.linear.noise` stores $R_k$, diagonal or full, and
+    `states.input_coefficients` stores the input coefficients $V_k$.
     """
 
-    def states(self, session: int | None = None) -> LinearGaussian:
+    def states(self, session: int | None = None) -> CovariateLinear[LinearGaussian]:
         """State-conditional autoregressive Gaussian distributions."""
         return self.core.emissions.get(session).dist
 
@@ -342,7 +347,10 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
         prepared = ARDataset.from_dataset(dataset, self.num_lags)
 
         temporal = TemporalGaussian(
-            dist=self.core.emissions.get(session).conditional(prepared.predictors),
+            dist=self.core.emissions.get(session).conditional(
+                prepared.predictors,
+                prepared.inputs.values,
+            ),
             lengths=dataset.lengths.shift(-self.num_lags),
         )
 
@@ -353,15 +361,26 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
     @classmethod
     def _emissions_to_params(
         cls, emissions: AREmissions[LinearGaussian]
-    ) -> dists_io.LinearGaussianParams:
-        return dists_io.linear_gaussian_to_params(emissions.dist)
+    ) -> dists_io.ControlledLinearGaussianParams:
+        params = {
+            **dists_io.linear_gaussian_to_params(emissions.dist.linear),
+            'input_coefficients': emissions.dist.input_coefficients,
+            'input_selector': emissions.input_selector,
+        }
+
+        return typing.cast(dists_io.ControlledLinearGaussianParams, params)
 
     @classmethod
     def _emissions_from_params(
         cls,
-        params: dists_io.LinearGaussianParams,
+        params: dists_io.ControlledLinearGaussianParams,
     ) -> AREmissions[LinearGaussian]:
-        return AREmissions(dists_io.linear_gaussian_from_params(params))
+        dist = CovariateLinear(
+            dists_io.linear_gaussian_from_params(params),
+            params['input_coefficients'],
+        )
+
+        return AREmissions(dist, params['input_selector'])
 
     @classmethod
     def via_kmeans(
@@ -372,12 +391,14 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
         num_states: int,
         num_lags: int = 1,
         transition_channels: _facade.Channels = 'none',
+        emission_channels: _facade.Channels = 'none',
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         noise: CovarianceType = 'diagonal',
     ) -> GaussianARHMMCollection:
         """Initialize an independent model for every session with K-means."""
         transition_selector = _facade.resolve_channels(transition_channels, data)
+        emission_selector = _facade.resolve_channels(emission_channels, data)
         return GaussianARHMMCollection.from_datasets(
             key=key,
             data=data,
@@ -387,6 +408,7 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
                     ARDataset.from_dataset(dataset, num_lags),
                     num_states,
                     transition_selector=transition_selector,
+                    emission_selector=emission_selector,
                     self_transition_prob=self_transition_prob,
                     covariance_floor=covariance_floor,
                     noise=noise,
@@ -405,10 +427,11 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
     \sim\operatorname{Poisson}(\lambda_{L+s}),\qquad
     \log\lambda_{L+s}=b_k+\sum_{\ell=1}^L A_{k,\ell}y_{L+s-\ell}.$$
 
-    `states.affine` stores the AR log-rate coefficients and biases.
+    `states.linear.affine` stores the AR log-rate coefficients and biases, and
+    `states.input_coefficients` stores the input coefficients $V_k$.
     """
 
-    def states(self, session: int | None = None) -> LinearPoisson:
+    def states(self, session: int | None = None) -> CovariateLinear[LinearPoisson]:
         """State-conditional autoregressive Poisson distributions."""
         return self.core.emissions.get(session).dist
 
@@ -428,7 +451,10 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
         prepared = ARDataset.from_dataset(dataset, self.num_lags)
 
         temporal = TemporalPoisson(
-            dist=self.core.emissions.get(session).conditional(prepared.predictors),
+            dist=self.core.emissions.get(session).conditional(
+                prepared.predictors,
+                prepared.inputs.values,
+            ),
             lengths=dataset.lengths.shift(-self.num_lags),
         )
 
@@ -439,14 +465,23 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
     @classmethod
     def _emissions_to_params(
         cls, emissions: AREmissions[LinearPoisson]
-    ) -> dists_io.LinearPoissonParams:
-        return dists_io.linear_poisson_to_params(emissions.dist)
+    ) -> dists_io.ControlledLinearPoissonParams:
+        return {
+            **dists_io.linear_poisson_to_params(emissions.dist.linear),
+            'input_coefficients': emissions.dist.input_coefficients,
+            'input_selector': emissions.input_selector,
+        }
 
     @classmethod
     def _emissions_from_params(
-        cls, params: dists_io.LinearPoissonParams
+        cls, params: dists_io.ControlledLinearPoissonParams
     ) -> AREmissions[LinearPoisson]:
-        return AREmissions(dists_io.linear_poisson_from_params(params))
+        dist = CovariateLinear(
+            dists_io.linear_poisson_from_params(params),
+            params['input_coefficients'],
+        )
+
+        return AREmissions(dist, params['input_selector'])
 
     @classmethod
     def via_kmeans(
@@ -457,10 +492,12 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
         num_states: int,
         num_lags: int = 1,
         transition_channels: _facade.Channels = 'none',
+        emission_channels: _facade.Channels = 'none',
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
     ) -> PoissonARHMMCollection:
         """Initialize an independent model for every session with K-means."""
         transition_selector = _facade.resolve_channels(transition_channels, data)
+        emission_selector = _facade.resolve_channels(emission_channels, data)
         return PoissonARHMMCollection.from_datasets(
             key=key,
             data=data,
@@ -470,6 +507,7 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
                     ARDataset.from_dataset(dataset, num_lags),
                     num_states,
                     transition_selector=transition_selector,
+                    emission_selector=emission_selector,
                     self_transition_prob=self_transition_prob,
                 )
             ),
@@ -551,6 +589,7 @@ class Inferred(
         means = _observation_mean(
             self.model.core.emissions.get(session),
             ar_data.safe_predictors(),
+            ar_data.inputs.values,
             posterior.state_probs,
         )
 

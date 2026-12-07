@@ -5,9 +5,9 @@ from typing import TypedDict
 import jax
 
 from xxm.core.dists.io import (
+    ControlledLinearGaussianParams,
+    ControlledLinearPoissonParams,
     GaussianParams,
-    LinearGaussianParams,
-    LinearPoissonParams,
     PoissonParams,
 )
 
@@ -18,5 +18,9 @@ class HMMParams(TypedDict):
     transition_input_coefficients: jax.Array
     transition_input_selector: jax.Array
     emissions: tuple[
-        GaussianParams | PoissonParams | LinearGaussianParams | LinearPoissonParams, ...
+        GaussianParams
+        | PoissonParams
+        | ControlledLinearGaussianParams
+        | ControlledLinearPoissonParams,
+        ...,
     ]

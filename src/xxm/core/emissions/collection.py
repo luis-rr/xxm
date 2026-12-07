@@ -9,7 +9,7 @@ import jax.numpy as jnp
 
 from xxm.core import batch
 from xxm.core.affine import Affine
-from xxm.core.data import WeightedObservations
+from xxm.core.data import Sequences, WeightedObservations
 from xxm.core.dists.discrete import DiscreteMarginals
 from xxm.core.dists.gaussian import GaussianMarginals
 from xxm.core.emissions.continuous import Emissions as ContinuousEmission
@@ -28,10 +28,6 @@ ContinuousEmissionT = typing.TypeVar('ContinuousEmissionT', bound=ContinuousEmis
 DiscreteEmissionT = typing.TypeVar('DiscreteEmissionT', bound=DiscreteEmissions)
 
 WOCollection = tuple[WeightedObservations, ...]
-
-
-def _partition(data: tuple[batch.Batchable, ...]) -> batch.Partition:
-    return batch.Partition(tuple(item.batch_shape[0] for item in data))
 
 
 class EmissionsCollection(
@@ -73,14 +69,11 @@ class EmissionsCollection(
     def _compute_potential(
         self,
         data: tuple[DataT, ...],
-        function: typing.Callable[[EmissionT, DataT], PotentialT],
+        function: typing.Callable[[EmissionT, DataT, int], PotentialT],
     ) -> PotentialT:
         """Compute and concatenate session-specific potentials."""
 
-        potentials = self._dispatch(
-            data,
-            lambda emission, item, _: function(emission, item),
-        )
+        potentials = self._dispatch(data, function)
 
         return batch.concatenate(
             potentials,
@@ -91,24 +84,45 @@ class EmissionsCollection(
         self,
         posterior: PosteriorT,
         data: tuple[DataT, ...],
-        function: typing.Callable[[EmissionT, PosteriorT, DataT], EmissionT],
+        function: typing.Callable[[EmissionT, PosteriorT, DataT, int], EmissionT],
     ) -> typing.Self:
         """Split pooled posterior and fit each emission across its sequences."""
 
-        posteriors = _partition(data).split(posterior, axis=len(self.batch_shape))
+        posteriors = batch.Partition.split_like(
+            data,
+            posterior,
+            axis=len(self.batch_shape),
+        )
 
         fitted = []
 
-        for emission, q, item in zip(
-            self.emissions,
-            posteriors,
-            data,
-            strict=True,
+        for i, (emission, q, item) in enumerate(
+            zip(
+                self.emissions,
+                posteriors,
+                data,
+                strict=True,
+            )
         ):
             item = batch.broadcast(item, self.batch_shape, axis=0)
-            fitted.append(function(emission, q, item))
+            fitted.append(function(emission, q, item, i))
 
         return type(self)(tuple(fitted))
+
+    def _session_inputs(
+        self,
+        data: tuple[DataT, ...],
+        inputs: Sequences,
+    ) -> tuple[jax.Array, ...]:
+        """Split pooled inputs `(P, T, D_u)` by session, aligned with the model batch.
+
+        Each item has shape `(*M, P_i, T, D_u)`, matching session data after
+        `_dispatch` or `_fit_params` broadcast it to the model batch.
+        """
+        return tuple(
+            batch.broadcast(session, self.batch_shape, axis=0).values
+            for session in batch.Partition.split_like(data, inputs, axis=0)
+        )
 
     def get(self, session: int | None = None) -> EmissionT:
         """Return a session emission, requiring a singleton if omitted."""
@@ -178,7 +192,7 @@ class ContinuousEmissionsCollection(
         return self._fit_params(
             posterior,
             observations,
-            lambda emission, q, obs: emission.fit_params(q, obs),
+            lambda emission, q, obs, _: emission.fit_params(q, obs),
         )
 
     def compute_potential(
@@ -187,7 +201,7 @@ class ContinuousEmissionsCollection(
     ) -> GaussianPotential:
         return self._compute_potential(
             observations,
-            lambda emission, obs: emission.compute_potential(obs),
+            lambda emission, obs, _: emission.compute_potential(obs),
         )
 
     def compute_local_potential(
@@ -195,7 +209,8 @@ class ContinuousEmissionsCollection(
         observations: WOCollection,
         latents: jax.Array,
     ) -> GaussianPotential:
-        latents_split = _partition(observations).split(
+        latents_split = batch.Partition.split_like(
+            observations,
             latents,
             axis=len(self.batch_shape),
         )
@@ -217,7 +232,8 @@ class ContinuousEmissionsCollection(
         observations: WOCollection,
         latents: jax.Array,
     ) -> jax.Array:
-        latents_split = _partition(observations).split(
+        latents_split = batch.Partition.split_like(
+            observations,
             latents,
             axis=len(self.batch_shape),
         )
@@ -237,7 +253,8 @@ class ContinuousEmissionsCollection(
         observations: WOCollection,
         posterior: GaussianMarginals,
     ) -> jax.Array:
-        posterior_split = _partition(observations).split(
+        posterior_split = batch.Partition.split_like(
+            observations,
             posterior,
             axis=len(self.batch_shape),
         )
@@ -277,13 +294,13 @@ class DiscreteEmissionsCollection(
         return self._fit_params(
             posterior,
             observations,
-            lambda emission, q, obs: emission.fit_params(q, obs),
+            lambda emission, q, obs, _: emission.fit_params(q, obs),
         )
 
     def compute_potential(self, observations: WOCollection) -> DiscretePotential:
         return self._compute_potential(
             observations,
-            lambda emission, obs: emission.compute_potential(obs),
+            lambda emission, obs, _: emission.compute_potential(obs),
         )
 
     def log_likelihoods(self, observations: WOCollection) -> jax.Array:

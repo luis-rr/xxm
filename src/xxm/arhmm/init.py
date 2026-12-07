@@ -14,15 +14,20 @@ from xxm.core.optim.kmeans import kmeans_assignments
 
 from .core import Model
 from .data import ARDataset
-from .emissions import AREmissions, AREmissionsCollection, ConditionalDistT
+from .emissions import (
+    AREmissions,
+    AREmissionsCollection,
+    ConditionalDistT,
+    covariate_from_joint,
+)
 
 DEFAULT_SELF_TRANSITION_PROB = 0.9
 
 
 def _visible_rows(
     data: ARDataset,
-) -> tuple[jax.Array, jax.Array]:
-    """Pool visible complete AR windows across independent sequences."""
+) -> tuple[jax.Array, jax.Array, jax.Array]:
+    """Pool visible complete AR windows and their inputs across sequences."""
 
     observations = data.weighted_targets()
 
@@ -43,8 +48,17 @@ def _visible_rows(
         )
     )
 
+    num_rows = targets.shape[0]
+    inputs = data.inputs.values.reshape(
+        (
+            num_rows,
+            data.input_dim,
+        )
+    )
+
     return (
         predictors[active],
+        inputs[active],
         targets[active],
     )
 
@@ -132,13 +146,14 @@ def cluster_rows(
     key: jax.Array,
     data: ARDataset,
     num_states: int,
-) -> tuple[jax.Array, jax.Array, jax.Array]:  # (R, L, D_y), (R, D_y), (R,)
+) -> tuple[jax.Array, jax.Array, jax.Array, jax.Array]:
     """Pool visible complete AR windows and assign them to states by K-means.
 
-    Returns the lagged predictors, the current targets, and one state
-    assignment per visible regression row.
+    Returns the lagged predictors `(R, L, D_y)`, their inputs `(R, D_u)`, the
+    current targets `(R, D_y)`, and one state assignment per visible
+    regression row `(R,)`. Inputs do not enter the clustering.
     """
-    predictors, targets = _visible_rows(data)
+    predictors, inputs, targets = _visible_rows(data)
 
     if predictors.shape[0] < num_states:
         raise ValueError(
@@ -153,7 +168,18 @@ def cluster_rows(
         num_states=num_states,
     )
 
-    return predictors, targets, assignments
+    return predictors, inputs, targets, assignments
+
+
+def _joint_rows(
+    predictors: jax.Array,  # (R, L, D_y)
+    inputs: jax.Array,  # (R, D_u)
+    emission_selector: jax.Array,  # (D_s, D_u)
+) -> jax.Array:  # (R, L D_y + D_s)
+    """Flattened lags followed by the selected inputs."""
+    lags = predictors.reshape(predictors.shape[0], -1)
+
+    return jnp.concatenate([lags, inputs @ emission_selector.T], axis=-1)
 
 
 def init_gaussian_via_kmeans(
@@ -162,6 +188,7 @@ def init_gaussian_via_kmeans(
     num_states: int,
     *,
     transition_selector: jax.Array,
+    emission_selector: jax.Array,
     self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
     covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
     noise: CovarianceType,
@@ -169,18 +196,23 @@ def init_gaussian_via_kmeans(
     r"""Initialize a Gaussian AR-HMM by K-means over complete AR windows.
 
     The first $L$ values of each sequence are fixed conditioning history.
+    `emission_selector` `(D_s, D_u)` picks the inputs entering each regression.
     """
-    predictors, targets, assignments = cluster_rows(key, data, num_states)
-    emissions = AREmissions(
-        gaussian_fit_for(noise).linear_from_samples_grouped(
-            inputs=predictors,
-            outputs=targets,
-            assignments=assignments,
-            num_groups=num_states,
-            ridge=gaussian_fit.DEFAULT_RIDGE,
-            covariance_floor=covariance_floor,
-        )
+    predictors, inputs, targets, assignments = cluster_rows(key, data, num_states)
+
+    joint = gaussian_fit_for(noise).linear_from_samples_grouped(
+        inputs=_joint_rows(predictors, inputs, emission_selector),
+        outputs=targets,
+        assignments=assignments,
+        num_groups=num_states,
+        ridge=gaussian_fit.DEFAULT_RIDGE,
+        covariance_floor=covariance_floor,
     )
+    emissions = AREmissions(
+        covariate_from_joint(joint, emission_selector.shape[-2]),
+        emission_selector,
+    )
+
     return init_from_emissions(
         AREmissionsCollection.from_single(emissions),
         num_states,
@@ -196,22 +228,28 @@ def init_poisson_via_kmeans(
     num_states: int,
     *,
     transition_selector: jax.Array,
+    emission_selector: jax.Array,
     self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
 ) -> Model[LinearPoisson]:
     r"""Initialize a Poisson AR-HMM by K-means over complete AR windows.
 
     The first $L$ values of each sequence are fixed conditioning history.
+    `emission_selector` `(D_s, D_u)` picks the inputs entering each regression.
     """
-    predictors, targets, assignments = cluster_rows(key, data, num_states)
-    emissions = AREmissions(
-        poisson_fit.linear_from_samples_grouped(
-            inputs=predictors,
-            outputs=targets,
-            assignments=assignments,
-            num_groups=num_states,
-            ridge=poisson_fit.DEFAULT_RIDGE,
-        )
+    predictors, inputs, targets, assignments = cluster_rows(key, data, num_states)
+
+    joint = poisson_fit.linear_from_samples_grouped(
+        inputs=_joint_rows(predictors, inputs, emission_selector),
+        outputs=targets,
+        assignments=assignments,
+        num_groups=num_states,
+        ridge=poisson_fit.DEFAULT_RIDGE,
     )
+    emissions = AREmissions(
+        covariate_from_joint(joint, emission_selector.shape[-2]),
+        emission_selector,
+    )
+
     return init_from_emissions(
         AREmissionsCollection.from_single(emissions),
         num_states,

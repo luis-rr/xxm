@@ -11,7 +11,10 @@ from xxm import arhmm, hmm
 from xxm.arhmm.data import ARDataset
 from xxm.core.data import Dataset, DatasetCollection
 from xxm.core.dists.gaussian import FullLinearGaussian
-from xxm.core.dists.io import FullLinearGaussianParams, LinearPoissonParams
+from xxm.core.dists.io import (
+    ControlledFullLinearGaussianParams,
+    ControlledLinearPoissonParams,
+)
 from xxm.hmm.io import HMMParams
 
 
@@ -24,11 +27,16 @@ def core(family):
     }
     coefficients = jnp.array([[[[0.2], [-0.1]]], [[[0.1], [0.15]]]])
     bias = jnp.array([[0.1], [-0.2]])
+    no_inputs = {
+        'input_coefficients': jnp.zeros((2, 1, 0)),
+        'input_selector': jnp.zeros((0, 0)),
+    }
     if family == 'gaussian':
-        emission = FullLinearGaussianParams(
+        emission = ControlledFullLinearGaussianParams(
             coefficients=coefficients,
             bias=bias,
             covariance=jnp.array([[[0.7]], [[1.2]]]),
+            **no_inputs,
         )
         return arhmm.GaussianARHMM.from_params(
             HMMParams(**params, emissions=(emission,))
@@ -36,7 +44,13 @@ def core(family):
     return arhmm.PoissonARHMM.from_params(
         HMMParams(
             **params,
-            emissions=(LinearPoissonParams(coefficients=coefficients, bias=bias),),
+            emissions=(
+                ControlledLinearPoissonParams(
+                    coefficients=coefficients,
+                    bias=bias,
+                    **no_inputs,
+                ),
+            ),
         )
     )
 
@@ -47,8 +61,8 @@ def test_exact_posterior_matches_enumerated_paths(family, num_targets):
     model = core(family)
     observations = jnp.array([[0.0], [1.0], [2.0], [0.0], [1.0]])[: 2 + num_targets]
     values = np.asarray(observations[:, 0])
-    coefficients = np.asarray(model.states().affine.coefficients[:, 0, :, 0])
-    bias = np.asarray(model.states().affine.bias[:, 0])
+    coefficients = np.asarray(model.states().linear.affine.coefficients[:, 0, :, 0])
+    bias = np.asarray(model.states().linear.affine.bias[:, 0])
     means = np.array(
         [
             bias
@@ -74,13 +88,16 @@ def test_exact_posterior_matches_enumerated_paths(family, num_targets):
 
     data = ARDataset.from_dataset(Dataset.from_array(observations), num_lags=2)
     np.testing.assert_allclose(
-        model.core.emissions.get().log_likelihoods(data.weighted_observations()),
+        model.core.emissions.get().log_likelihoods(
+            data.weighted_observations(),
+            data.inputs.values,
+        ),
         log_likelihoods,
         atol=1e-6,
     )
     np.testing.assert_allclose(
         model.core.emissions.get()
-        .compute_potential(data.weighted_observations())
+        .compute_potential(data.weighted_observations(), data.inputs.values)
         .log_values,
         log_likelihoods,
         atol=1e-6,
@@ -149,12 +166,12 @@ def test_fitting_and_multiple_initializations(facade):
     initialized = facade.via_kmeans(
         jax.random.key(2), data, num_states=2, num_lags=1
     ).get()
-    assert initialized.states().affine.coefficients.shape == (2, 1, 1, 1)
+    assert initialized.states().linear.affine.coefficients.shape == (2, 1, 1, 1)
 
     fit = initialized.fit(data, num_iters=1, progress=False)
 
     assert fit.inferred.posterior.state_probs.shape == (1, 3, 2)
-    assert fit.inferred.model.states().affine.coefficients.shape == (2, 1, 1, 1)
+    assert fit.inferred.model.states().linear.affine.coefficients.shape == (2, 1, 1, 1)
     assert fit.objective_trace.shape == (2,)
 
 
@@ -173,14 +190,14 @@ def test_continuation_uses_chronological_history(family):
     recent, older = history[1], history[0]
     for state in states:
         observation_key, sample_key = jax.random.split(observation_key)
-        coefficients = model.states().affine.coefficients[state, 0, :, 0]
+        coefficients = model.states().linear.affine.coefficients[state, 0, :, 0]
         mean = (
-            model.states().affine.bias[state]
+            model.states().linear.affine.bias[state]
             + coefficients[0] * recent
             + coefficients[1] * older
         )
         if isinstance(model, arhmm.GaussianARHMM):
-            states_dist = model.states()
+            states_dist = model.states().linear
             assert isinstance(states_dist, FullLinearGaussian)
             covariance = states_dist.covariance[state]
             value = jax.random.multivariate_normal(sample_key, mean, covariance)
@@ -201,3 +218,36 @@ def test_public_family_boundary():
     assert xxm.PoissonARHMM is arhmm.PoissonARHMM
     assert not hasattr(hmm, 'GaussianARHMM')
     assert not hasattr(hmm, 'PoissonARHMM')
+
+
+def test_input_regressors_recover_input_effect():
+    num_steps = 500
+    key_inputs, key_sample, key_init = jax.random.split(jax.random.key(0), 3)
+    inputs = jax.random.normal(key_inputs, (num_steps, 1))
+    # y_t = 0.5 y_{t-1} + 2 u_t + 0.1 + noise, with one state.
+    truth = arhmm.GaussianARHMM.from_params(
+        HMMParams(
+            initial_probs=jnp.ones(1),
+            transition_probs=jnp.ones((1, 1)),
+            transition_input_coefficients=jnp.zeros((1, 1, 0)),
+            transition_input_selector=jnp.zeros((0, 1)),
+            emissions=(
+                ControlledFullLinearGaussianParams(
+                    coefficients=jnp.full((1, 1, 1, 1), 0.5),
+                    bias=jnp.full((1, 1), 0.1),
+                    covariance=jnp.full((1, 1, 1), 0.01),
+                    input_coefficients=jnp.full((1, 1, 1), 2.0),
+                    input_selector=jnp.eye(1),
+                ),
+            ),
+        )
+    )
+    observations = truth.sample(key_sample, num_steps, inputs=inputs).observations
+    data = DatasetCollection.from_array(observations.get(squeeze=False), inputs=inputs)
+
+    model = arhmm.GaussianARHMM.via_kmeans(
+        key_init, data, num_states=1, emission_channels='all'
+    ).get()
+    fitted = model.fit(data, num_iters=3, progress=False).inferred.model
+
+    np.testing.assert_allclose(fitted.states().input_coefficients, 2.0, atol=0.05)

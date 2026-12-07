@@ -54,8 +54,10 @@ def test_state_emission_likelihood_and_sampling(kind, component):
             Lengths(jnp.full(FIT_B, T)),
         )
     )
-    likelihood = component.log_likelihoods(
-        data.weighted_observations() if isinstance(data, ARDataset) else data
+    likelihood = (
+        component.log_likelihoods(data.weighted_observations(), data.inputs.values)
+        if isinstance(data, ARDataset)
+        else component.log_likelihoods(data)
     )
     assert likelihood.shape == FIT_B + (T - L if is_ar else T, K)
     for index in FIT_INDICES:
@@ -68,27 +70,36 @@ def test_state_emission_likelihood_and_sampling(kind, component):
         np.testing.assert_allclose(
             likelihood[index],
             standalone.log_likelihoods(
-                data_i.weighted_observations()
-                if isinstance(data_i, ARDataset)
-                else data_i
-            ),
+                data_i.weighted_observations(),
+                data_i.inputs.values,
+            )
+            if isinstance(data_i, ARDataset)
+            else standalone.log_likelihoods(data_i),
             atol=2e-5,
         )
     states = Sequences.from_padded(
         jnp.zeros(FIT_B + (T,), dtype=jnp.int32), Lengths.full(FIT_B, T)
     )
-    sampled = component.sample(jax.random.key(3), states)
+    no_inputs = Sequences.from_padded(
+        jnp.zeros(FIT_B + (T, 0), dtype=jnp.float32), Lengths.full(FIT_B, T)
+    )
+    sampled = (
+        component.sample(jax.random.key(3), states, no_inputs)
+        if is_ar
+        else component.sample(jax.random.key(3), states)
+    )
     assert sampled.values.shape == FIT_B + (T, O)
     np.testing.assert_array_equal(sampled.lengths.values, states.lengths.values)
     if is_ar:
         assert isinstance(data, ARDataset)
-        assert component.conditional(data.predictors).batch_shape == FIT_B + (T - L, K)
+        conditional = component.conditional(data.predictors, data.inputs.values)
+        assert conditional.batch_shape == FIT_B + (T - L, K)
         assert component.sample_continuation(
-            jax.random.key(3), states, observations[..., :L, :]
+            jax.random.key(3), states, observations[..., :L, :], no_inputs
         ).values.shape == FIT_B + (T, O)
         with pytest.raises(ValueError, match='initial_history'):
             component.sample_continuation(
-                jax.random.key(3), states, observations[0, :L]
+                jax.random.key(3), states, observations[0, :L], no_inputs
             )
 
 

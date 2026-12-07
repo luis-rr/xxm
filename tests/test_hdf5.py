@@ -99,6 +99,9 @@ def make_model(facade, sessions=2, input_dim=1, noise='full'):
                     if ar
                     else jnp.eye(dim, dtype=jnp.float32)
                 )
+            if ar:
+                item['input_coefficients'] = jnp.zeros((2, dim, 0), dtype=jnp.float32)
+                item['input_selector'] = jnp.zeros((0, input_dim), dtype=jnp.float32)
         emissions.append(item)
     categorical = {
         'initial_probs': jnp.array([0.3, 0.7], dtype=jnp.float32),

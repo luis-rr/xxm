@@ -233,12 +233,17 @@ def test_unoccupied_states_retain_each_batchs_parameters(kind, component):
                 observations, jnp.ones(B + (T,), dtype=bool), Lengths(jnp.full(B, T))
             )
         )
-        fitted = component.fit_params(
-            posterior,
-            data.weighted_observations() if isinstance(data, ARDataset) else data,
+        fitted = (
+            component.fit_params(
+                posterior,
+                data.weighted_observations(),
+                data.inputs.values,
+            )
+            if isinstance(data, ARDataset)
+            else component.fit_params(posterior, data)
         )
     unused = np.asarray(jnp.arange(K) != active[..., None])
-    # Only the state-indexed parameters; a switching input selector has no state axis.
+    # Only the state-indexed parameters; selectors have no state axis.
     for actual, current in zip(
         jax.tree.leaves(fitted.dist), jax.tree.leaves(component.dist), strict=True
     ):

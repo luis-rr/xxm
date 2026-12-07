@@ -104,6 +104,14 @@ def _assert_tree_close(actual, expected):
         np.testing.assert_allclose(left, right, rtol=2e-4, atol=2e-5)
 
 
+def _ar_emissions(linear):
+    """Input-free AR emissions batched `(*B, K)` around a lagged linear map."""
+    return AREmissions(
+        CovariateLinear(linear, jnp.zeros(B + (K, O, 0), dtype=jnp.float32)),
+        jnp.zeros(B + (0, 0), dtype=jnp.float32),
+    )
+
+
 def _component(kind):
     if kind == 'categorical_initial':
         return CategoricalInitial(_categorical(B))
@@ -132,7 +140,7 @@ def _component(kind):
     if kind == 'continuous_poisson':
         return continuous.PoissonEmissions(LinearPoisson(_linear(B, O).affine))
     if kind == 'ar_gaussian':
-        return AREmissions(_linear(B + (K,), O, (L, O)))
+        return _ar_emissions(_linear(B + (K,), O, (L, O)))
     if kind == 'ar_poisson':
-        return AREmissions(LinearPoisson(_linear(B + (K,), O, (L, O)).affine))
+        return _ar_emissions(LinearPoisson(_linear(B + (K,), O, (L, O)).affine))
     raise ValueError(kind)

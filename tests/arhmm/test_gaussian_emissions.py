@@ -5,6 +5,7 @@ import numpy as np
 from xxm.arhmm.data import ARDataset, lagged_observations
 from xxm.arhmm.emissions import AREmissions
 from xxm.core.data import Sequences
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.discrete import DiscreteChainMarginals
 from xxm.core.dists.gaussian import FullLinearGaussian
 from xxm.core.lengths import Lengths
@@ -33,8 +34,35 @@ def _make_emissions(
     biases: jax.Array,  # (K, N_out)
     covariances: jax.Array,  # (K, N_out, N_out)
 ) -> AREmissions[FullLinearGaussian]:
+    num_states, observation_dim = biases.shape
+    linear = FullLinearGaussian.from_components(coefficients, biases, covariances)
+
     return AREmissions(
-        dist=FullLinearGaussian.from_components(coefficients, biases, covariances),
+        dist=CovariateLinear(linear, jnp.zeros((num_states, observation_dim, 0))),
+        input_selector=jnp.zeros((0, 0)),
+    )
+
+
+def _no_inputs(states: Sequences) -> Sequences:
+    """Zero-width inputs on the timeline of `states`."""
+    return Sequences.from_padded(
+        jnp.zeros((*states.values.shape, 0)),
+        states.lengths,
+    )
+
+
+def _conditional(emissions, observations):
+    data = ARDataset.from_array(observations, emissions.num_lags)
+
+    return emissions.conditional(data.predictors, data.inputs.values)
+
+
+def _log_likelihoods(emissions, observations):
+    data = ARDataset.from_array(observations, emissions.num_lags)
+
+    return emissions.log_likelihoods(
+        data.weighted_observations(),
+        data.inputs.values,
     )
 
 
@@ -51,7 +79,7 @@ def test_ar_gaussian_properties():
     assert emissions.num_states == 3
     assert emissions.num_lags == 2
     assert emissions.observation_dim == 4
-    assert emissions.dist.input_shape == (2, 4)
+    assert emissions.dist.linear.input_shape == (2, 4)
 
 
 def test_ar_gaussian_lagged_observations():
@@ -118,9 +146,7 @@ def test_ar_gaussian_conditional_means_known_solution():
         ]
     )
 
-    means = emissions.conditional(
-        ARDataset.from_array(observations, emissions.num_lags).predictors
-    ).mean
+    means = _conditional(emissions, observations).mean
 
     expected = jnp.array(
         [
@@ -151,9 +177,7 @@ def test_ar_gaussian_log_likelihoods_known_solution():
         ]
     )
 
-    log_likelihoods = emissions.log_likelihoods(
-        ARDataset.from_array(observations, emissions.num_lags).weighted_observations()
-    )
+    log_likelihoods = _log_likelihoods(emissions, observations)
 
     # y1 | y0 ~ N(1, 4), residual = 1
     # y2 | y1 ~ N(2, 4), residual = 2
@@ -197,9 +221,7 @@ def test_ar_gaussian_log_likelihoods_shortest_valid_sequence():
         ]
     )
 
-    log_likelihoods = emissions.log_likelihoods(
-        ARDataset.from_array(observations, emissions.num_lags).weighted_observations()
-    )
+    log_likelihoods = _log_likelihoods(emissions, observations)
 
     # history = (y1, y0) = (2, 1)
     # mean = 0.5 * 2 + 0.25 * 1 = 1.25
@@ -247,9 +269,11 @@ def test_ar_gaussian_fit_recovers_known_ar2_parameters():
         ),
     )
 
+    data = ARDataset.from_array(observations, emissions.num_lags)
     fitted = emissions.fit_params(
         posterior,
-        ARDataset.from_array(observations, emissions.num_lags).weighted_observations(),
+        data.weighted_observations(),
+        data.inputs.values,
     )
 
     expected_coefficients = jnp.array(
@@ -264,19 +288,19 @@ def test_ar_gaussian_fit_recovers_known_ar2_parameters():
     )
 
     np.testing.assert_allclose(
-        fitted.dist.affine.coefficients,
+        fitted.dist.linear.affine.coefficients,
         expected_coefficients,
         atol=FIT_ATOL,
     )
 
     np.testing.assert_allclose(
-        fitted.dist.affine.bias,
+        fitted.dist.linear.affine.bias,
         [[bias]],
         atol=FIT_ATOL,
     )
 
     np.testing.assert_allclose(
-        fitted.dist.covariance,
+        fitted.dist.linear.covariance,
         0.0,
         atol=FIT_ATOL,
     )
@@ -294,16 +318,16 @@ def test_ar_gaussian_permute():
     permuted = emissions.permute_states(permutation)
 
     np.testing.assert_array_equal(
-        permuted.dist.affine.coefficients,
-        emissions.dist.affine.coefficients[permutation],
+        permuted.dist.linear.affine.coefficients,
+        emissions.dist.linear.affine.coefficients[permutation],
     )
     np.testing.assert_array_equal(
-        permuted.dist.affine.bias,
-        emissions.dist.affine.bias[permutation],
+        permuted.dist.linear.affine.bias,
+        emissions.dist.linear.affine.bias[permutation],
     )
     np.testing.assert_array_equal(
-        permuted.dist.covariance,
-        emissions.dist.covariance[permutation],
+        permuted.dist.linear.covariance,
+        emissions.dist.linear.covariance[permutation],
     )
 
 
@@ -317,7 +341,7 @@ def test_ar_gaussian_sample_follows_ar_recurrence():
     states = Sequences.from_array(jnp.zeros(4, dtype=int))
     key = jax.random.key(0)
 
-    observations = emissions.sample(key, states)
+    observations = emissions.sample(key, states, _no_inputs(states))
     np.testing.assert_array_equal(observations.lengths.values, states.lengths.values)
 
     # Reconstruct the expected samples explicitly from the same
@@ -395,17 +419,26 @@ def test_ar_gaussian_methods_are_jittable():
     data = ARDataset.from_array(observations, emissions.num_lags)
 
     conditional_means_jit = jax.jit(
-        lambda emissions, data: emissions.conditional(data.predictors).mean
+        lambda emissions, data: (
+            emissions.conditional(
+                data.predictors,
+                data.inputs.values,
+            ).mean
+        )
     )
 
     log_likelihoods_jit = jax.jit(
-        lambda emissions, data: emissions.log_likelihoods(data.weighted_observations())
+        lambda emissions, data: emissions.log_likelihoods(
+            data.weighted_observations(),
+            data.inputs.values,
+        )
     )
 
     fit_params_jit = jax.jit(
         lambda emissions, data, posterior: emissions.fit_params(
             posterior,
             data.weighted_observations(),
+            data.inputs.values,
         )
     )
 
@@ -413,6 +446,7 @@ def test_ar_gaussian_methods_are_jittable():
         lambda emissions, key, states: emissions.sample(
             key,
             states,
+            _no_inputs(states),
         )
     )
 
@@ -421,7 +455,7 @@ def test_ar_gaussian_methods_are_jittable():
             emissions,
             data,
         ),
-        emissions.conditional(data.predictors).mean,
+        emissions.conditional(data.predictors, data.inputs.values).mean,
         atol=ATOL,
     )
 
@@ -430,7 +464,7 @@ def test_ar_gaussian_methods_are_jittable():
             emissions,
             data,
         ),
-        emissions.log_likelihoods(data.weighted_observations()),
+        emissions.log_likelihoods(data.weighted_observations(), data.inputs.values),
         atol=ATOL,
     )
 
@@ -443,6 +477,7 @@ def test_ar_gaussian_methods_are_jittable():
     fitted = emissions.fit_params(
         posterior,
         data.weighted_observations(),
+        data.inputs.values,
     )
 
     for actual, expected in zip(
@@ -465,6 +500,7 @@ def test_ar_gaussian_methods_are_jittable():
         emissions.sample(
             key,
             states,
+            _no_inputs(states),
         ).values,
         atol=ATOL,
     )
@@ -499,12 +535,14 @@ def test_ar_gaussian_sample_uses_zero_history():
     autonomous = emissions.sample(
         key,
         states,
+        _no_inputs(states),
     )
 
     continuation = emissions.sample_continuation(
         key,
         states,
         initial_history,
+        _no_inputs(states),
     )
 
     np.testing.assert_allclose(
