@@ -1,6 +1,5 @@
 """Batched temporal extents."""
 
-import dataclasses
 import operator
 import typing
 
@@ -121,33 +120,19 @@ class Lengths(batch.Batched):
 LengthsLike = int | typing.Sequence[int] | Lengths
 
 
-@jax.tree_util.register_pytree_node_class
-@dataclasses.dataclass(frozen=True)
-class LengthsSpec:
+class LengthsSpec(batch.Batched):
     lengths: Lengths
-    max_steps: int
+    max_steps: int = jax.tree.static()
 
     def validate(
         self,
         *,
         min_length: int = 0,
     ) -> None:
-
         self.lengths.validate_values(
             min_length=min_length,
             max_steps=self.max_steps,
         )
-
-        min_length = operator.index(min_length)
-
-    def tree_flatten(self):
-        return (self.lengths,), self.max_steps
-
-    @classmethod
-    def tree_unflatten(cls, max_steps, children):
-        (lengths,) = children
-
-        return cls(lengths=lengths, max_steps=max_steps)
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
