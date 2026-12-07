@@ -56,7 +56,7 @@ def _single_state_model() -> Model:
                 ),
                 0,
             ),
-            input_selector=jnp.zeros((0, 0)),
+            selector=jnp.zeros((0, 0)),
         ),
         emissions=ContinuousEmissionsCollection(
             (_mock_gaussian_emissions(noise_covariance=jnp.array([[0.25]])),),
@@ -119,7 +119,7 @@ def _two_state_model() -> Model:
                 ),
                 0,
             ),
-            input_selector=jnp.zeros((0, 0)),
+            selector=jnp.zeros((0, 0)),
         ),
         emissions=ContinuousEmissionsCollection(
             (_mock_gaussian_emissions(noise_covariance=jnp.array([[0.25]])),),

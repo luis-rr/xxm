@@ -407,5 +407,5 @@ def test_input_driven_transitions_recover_input_effect():
     fitted = model.fit(data, num_iters=20, progress=False).inferred.model
 
     order = jnp.argsort(fitted.states().mean[:, 0])
-    estimated = fitted.core.transitions.dist.input_coefficients[0, order, 0]
+    estimated = fitted.core.transitions.dist.coefficients[0, order, 0]
     np.testing.assert_allclose(estimated[0] - estimated[1], 4.0, atol=0.5)

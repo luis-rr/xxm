@@ -253,9 +253,9 @@ def init_from_arhmm(
     dynamics = GaussianLinearSwitchingDynamics(
         dist=CovariateLinear(
             _full_dynamics(dist.linear).reshape_input((dist.output_dim,)),
-            dist.input_coefficients,
+            dist.coefficients,
         ),
-        input_selector=ar_emissions.input_selector,
+        selector=ar_emissions.selector,
     )
 
     return Model(

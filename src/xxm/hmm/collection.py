@@ -308,7 +308,7 @@ def collection_compose(
         transitions=transitions._replace(
             dist=transitions.dist._replace(
                 dist=fitted_transitions._replace(probs=transition_probs),
-                input_coefficients=jnp.zeros_like(transitions.dist.input_coefficients),
+                coefficients=jnp.zeros_like(transitions.dist.coefficients),
             )
         ),
         emissions=DiscreteEmissionsCollection(

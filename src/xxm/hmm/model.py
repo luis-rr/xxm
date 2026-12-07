@@ -80,10 +80,8 @@ class HMM(_facade.PermutableFacade[Model[EmissionT]], typing.Generic[EmissionT])
         return {
             'initial_probs': self.core.initial.dist.probs,
             'transition_probs': self.core.transitions.dist.probs,
-            'transition_input_coefficients': (
-                self.core.transitions.dist.input_coefficients
-            ),
-            'transition_input_selector': self.core.transitions.input_selector,
+            'transition_input_coefficients': (self.core.transitions.dist.coefficients),
+            'transition_input_selector': self.core.transitions.selector,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
             ),

@@ -250,4 +250,4 @@ def test_input_regressors_recover_input_effect():
     ).get()
     fitted = model.fit(data, num_iters=3, progress=False).inferred.model
 
-    np.testing.assert_allclose(fitted.states().input_coefficients, 2.0, atol=0.05)
+    np.testing.assert_allclose(fitted.states().coefficients, 2.0, atol=0.05)

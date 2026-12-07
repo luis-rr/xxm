@@ -54,7 +54,7 @@ def test_dynamics_from_params_and_potentials_with_batch_and_query_axes(controlle
     dynamics = GaussianLinearDynamics.from_components(
         latent_coefficients=a,
         input_coefficients=b,
-        input_selector=jnp.ones((2, int(controlled), int(controlled))),
+        selector=jnp.ones((2, int(controlled), int(controlled))),
         bias=jnp.ones((2, 1)),
         covariance=jnp.full((2, 1, 1), 2.0),
     )

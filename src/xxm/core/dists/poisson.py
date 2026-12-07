@@ -16,7 +16,7 @@ from xxm.core.dists.temporal import Temporal
 class Poisson(typing.NamedTuple):
     r"""Independent Poisson variables parameterized by log rates.
 
-    $$u_i \sim \operatorname{Poisson}(\exp(\eta_i)).$$
+    $$y_i \sim \operatorname{Poisson}(\exp(\eta_i)).$$
 
     `log_rates` stores $\eta$. Leading dimensions are batch dimensions,
     shared across all attributes.
@@ -125,7 +125,7 @@ class LinearPoisson(typing.NamedTuple):
     r"""
     Linear-Poisson conditional distribution.
 
-    $$v \mid u \sim \operatorname{Poisson}(\exp(Wu + b)).$$
+    $$y \mid x \sim \operatorname{Poisson}(\exp(Wx + b)).$$
 
     `affine` encodes $(W, b)$. Tensor-shaped inputs resolve as tensor contractions.
     Leading dimensions are batch dimensions, shared across all attributes.
@@ -237,7 +237,7 @@ class LinearPoisson(typing.NamedTuple):
         inputs: FullGaussian,
         weights: jax.Array | None = None,
     ) -> jax.Array:
-        r"""Evaluate weighted $\mathbb{E}_{q(u)}[\log p(v\mid u)]$ under Gaussian inputs."""
+        r"""Evaluate weighted $\mathbb{E}_{q(x)}[\log p(y\mid x)]$ under Gaussian latents."""
         log_probs = self.expected_log_prob_each(
             values=values,
             inputs=inputs,

@@ -381,7 +381,7 @@ class FullGaussian(LocDist[FullGaussianNoise]):
 class FullLinearGaussian(AffineDist[FullGaussianNoise]):
     r"""Linear-Gaussian conditional distribution.
 
-    $$v \mid u \sim \mathcal{N}(Wu + b, \Sigma).$$
+    $$y \mid x \sim \mathcal{N}(Wx + b, \Sigma).$$
 
     `affine` encodes $(W, b)$ and `noise` is $\mathcal{N}(0, \Sigma)$.
     Tensor-shaped inputs resolve as tensor contractions. Leading dimensions are
@@ -443,9 +443,9 @@ class FullLinearGaussian(AffineDist[FullGaussianNoise]):
         output: FullGaussian,
         input_output_covariance: jax.Array,
     ) -> jax.Array:
-        r"""Compute $\mathbb{E}_q[\log p(v\mid u)]$ from joint input-output moments.
+        r"""Compute $\mathbb{E}_q[\log p(y\mid x)]$ from joint conditioning-output moments.
 
-        `input_output_covariance` stores $\operatorname{Cov}_q(u,v)$ with
+        `input_output_covariance` stores $\operatorname{Cov}_q(x,y)$ with
         trailing shape $(I,O)$; tensor-shaped inputs are flattened.
 
         The model, input Gaussian, output Gaussian, and cross-covariance must
@@ -701,9 +701,9 @@ class DiagonalGaussianNoise(typing.NamedTuple):
 class DiagonalGaussian(LocDist[DiagonalGaussianNoise]):
     r"""Gaussian distribution with independent coordinates.
 
-    $$u \sim \mathcal{N}(\mu, \operatorname{diag}(v)).$$
+    $$y \sim \mathcal{N}(\mu, \operatorname{diag}(\sigma^2)).$$
 
-    `loc` stores $\mu$ and `noise` is $\mathcal{N}(0, \operatorname{diag}(v))$.
+    `loc` stores $\mu$ and `noise` is $\mathcal{N}(0, \operatorname{diag}(\sigma^2))$.
     Leading dimensions are batch dimensions, shared across all attributes.
     """
 
@@ -747,9 +747,9 @@ class DiagonalGaussian(LocDist[DiagonalGaussianNoise]):
 class DiagonalLinearGaussian(AffineDist[DiagonalGaussianNoise]):
     r"""Linear-Gaussian conditional distribution with independent outputs.
 
-    $$v \mid u \sim \mathcal{N}(Wu + b, \operatorname{diag}(s)).$$
+    $$y \mid x \sim \mathcal{N}(Wx + b, \operatorname{diag}(\sigma^2)).$$
 
-    `affine` encodes $(W, b)$ and `noise` is $\mathcal{N}(0, \operatorname{diag}(s))$.
+    `affine` encodes $(W, b)$ and `noise` is $\mathcal{N}(0, \operatorname{diag}(\sigma^2))$.
     Leading dimensions are batch dimensions, shared across all attributes.
     """
 

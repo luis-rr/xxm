@@ -159,7 +159,7 @@ Posterior and marginal objects produced by core inference follow the same rules 
 
 ### Timing
 
-In sequential models, quantities indexed by time $t$ are interpreted as belonging to the state being entered at that time. In particular, LDS dynamics use the convention $x_t \mid x_{t-1}, u_t$, so `inputs[t]` affects the transition from `x[t-1]` into `x[t]`; `inputs[0]` is therefore a boundary value unused by autonomous initial-state dynamics, while `inputs[1:]` align with the $T-1$ latent transitions. The same incoming-state convention should be used consistently for other time-indexed latent variables or controls whenever possible.
+In sequential models, quantities indexed by time $t$ are interpreted as belonging to the state being entered at that time. In particular, LDS dynamics use the convention $x_t \mid x_{t-1}, u_t$, so `inputs[t]` affects the transition from `x[t-1]` into `x[t]`; `inputs[0]` is therefore a boundary value unused by autonomous initial-state dynamics, while `inputs[1:]` align with the $T-1$ latent transitions. Transitions and AR emissions use `inputs[t]` at the target time. The same incoming-state convention should be used consistently for other time-indexed latent variables or controls whenever possible.
 
 
 ### Repository structure
@@ -358,6 +358,9 @@ Temporal object store temporal values `(*B, T, *D)`, exposes the dense horizon a
 `Dataset` composes observations and inputs as matching `Sequences`, plus whole-timestep visibility `visible` with shape `(*B, T)`. Standalone and working datasets retain arbitrary batch shapes. `DatasetCollection.from_datasets` promotes an unbatched trajectory to batch `(1,)`, rejects source batches of rank greater than one, and pads every session to a common dense horizon. Observation dimensions remain session-specific; input dimensions must agree. `Dataset.pad_time` appends zeros and false visibility without changing structural lengths or existing values.
 
 `DatasetCollection` geometry is derived from static array shapes. Shared-space objects pool in session order to batch `(*M, P)`, preserving model batch `*M`; session selection slices only the pooled sequence axis. `DatasetCollection.pool_batchables` joins session-aligned common-space objects; `select_session` selects one session while preserving the model batch prefix.
+
+
+`Dataset.inputs` contains `(*B, T, D_u)` fully known inputs. Inputs enter transition logits, latent dynamics means, and continuous emission linear predictors additively. An input-taking component owns a fixed selector $G$ of shape $(D_s,D_u)$ and learns coefficients only on $v=Gu$. A selector with zero rows means the component ignores inputs, so input-free models use the same representation without a separate code path. Component facades expose `*_channels` routing to set each concrete selector.
 
 Temporal accessors return `Sequences`, whose `get(index)` retrieves one cropped array on the host. A normalized single trajectory requires `get()`. `unpack()` is a convenience for unbatched or flat sequences, and `stack()` constructs rectangular batch hierarchies.
 

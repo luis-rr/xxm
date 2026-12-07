@@ -101,7 +101,7 @@ def _make_model() -> Model:
             ),
             0,
         ),
-        input_selector=jnp.zeros((0, 0)),
+        selector=jnp.zeros((0, 0)),
     )
 
     emissions = GaussianEmissions(

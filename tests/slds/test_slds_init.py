@@ -90,10 +90,10 @@ def test_gaussian_via_pca_routes_initialization_inputs():
         .core
     )
 
-    assert model.dynamics.input_selector.shape == (1, 2)
+    assert model.dynamics.selector.shape == (1, 2)
     assert model.dynamics.input_coefficients.shape == (2, 1, 1)
-    assert model.transitions.input_selector.shape == (1, 2)
-    assert model.transitions.dist.input_coefficients.shape == (2, 2, 1)
+    assert model.transitions.selector.shape == (1, 2)
+    assert model.transitions.dist.coefficients.shape == (2, 2, 1)
 
 
 @pytest.mark.parametrize('facade', [xxm.GaussianSLDS, xxm.PoissonSLDS])

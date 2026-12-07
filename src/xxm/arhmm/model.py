@@ -166,10 +166,8 @@ class ARHMM(
         return {
             'initial_probs': self.core.initial.dist.probs,
             'transition_probs': self.core.transitions.dist.probs,
-            'transition_input_coefficients': (
-                self.core.transitions.dist.input_coefficients
-            ),
-            'transition_input_selector': self.core.transitions.input_selector,
+            'transition_input_coefficients': (self.core.transitions.dist.coefficients),
+            'transition_input_selector': self.core.transitions.selector,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
             ),
@@ -320,11 +318,13 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
     Autoregressive HMM with Gaussian conditional emissions.
 
     $$y_{L+s}\mid z_s=k,y_{L+s-1:L+s-L}
-    \sim\mathcal{N}\left(b_k+\sum_{\ell=1}^L A_{k,\ell}y_{L+s-\ell},R_k\right).$$
+    \sim\mathcal{N}\left(b_k+\sum_{\ell=1}^L A_{k,\ell}y_{L+s-\ell}
+    +V_k G u_{L+s},R_k\right).$$
 
     `states.linear.affine` stores the AR coefficients and biases,
     `states.linear.noise` stores $R_k$, diagonal or full, and
-    `states.input_coefficients` stores the input coefficients $V_k$.
+    `states.coefficients` stores the covariate coefficients $V_k$ on the
+    selected inputs $G u$.
     """
 
     def states(self, session: int | None = None) -> CovariateLinear[LinearGaussian]:
@@ -364,8 +364,8 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
     ) -> dists_io.ControlledLinearGaussianParams:
         params = {
             **dists_io.linear_gaussian_to_params(emissions.dist.linear),
-            'input_coefficients': emissions.dist.input_coefficients,
-            'input_selector': emissions.input_selector,
+            'input_coefficients': emissions.dist.coefficients,
+            'input_selector': emissions.selector,
         }
 
         return typing.cast(dists_io.ControlledLinearGaussianParams, params)
@@ -425,10 +425,11 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
 
     $$y_{L+s}\mid z_s=k,y_{L+s-1:L+s-L}
     \sim\operatorname{Poisson}(\lambda_{L+s}),\qquad
-    \log\lambda_{L+s}=b_k+\sum_{\ell=1}^L A_{k,\ell}y_{L+s-\ell}.$$
+    \log\lambda_{L+s}=b_k+\sum_{\ell=1}^L A_{k,\ell}y_{L+s-\ell}+V_k G u_{L+s}.$$
 
     `states.linear.affine` stores the AR log-rate coefficients and biases, and
-    `states.input_coefficients` stores the input coefficients $V_k$.
+    `states.coefficients` stores the covariate coefficients $V_k$ on the
+    selected inputs $G u$.
     """
 
     def states(self, session: int | None = None) -> CovariateLinear[LinearPoisson]:
@@ -468,8 +469,8 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
     ) -> dists_io.ControlledLinearPoissonParams:
         return {
             **dists_io.linear_poisson_to_params(emissions.dist.linear),
-            'input_coefficients': emissions.dist.input_coefficients,
-            'input_selector': emissions.input_selector,
+            'input_coefficients': emissions.dist.coefficients,
+            'input_selector': emissions.selector,
         }
 
     @classmethod

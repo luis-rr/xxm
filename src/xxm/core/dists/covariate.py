@@ -20,25 +20,28 @@ LinearT = typing.TypeVar(
 class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
     r"""Linear conditional distribution with covariates.
 
-    The linear predictor of `linear`, $Wu + b$, gains a term $Dw$ in known
-    covariates $w$: for a Gaussian, $v \mid u, w \sim \mathcal{N}(Wu + Dw + b, \Sigma)$;
-    for a Poisson, the log rates are $Wu + Dw + b$. `input_coefficients` holds
-    $D$; zero-width $D$ means no covariates. Leading dimensions are batch
+    The linear predictor of `linear`, $Wx + b$, gains a term $Du$ for known
+    covariates $u$: for a Gaussian,
+    $y \mid x, u \sim \mathcal{N}(Wx + Du + b, \Sigma)$; for a Poisson, the
+    log rates are $Wx + Du + b$. `coefficients` holds $D$; zero-width $D$
+    means no covariates. Leading dimensions are batch
     dimensions, shared across all attributes.
     """
 
     linear: LinearT
-    input_coefficients: jax.Array  # (..., O, I_w)
+    coefficients: jax.Array  # (..., O, I_u)
 
     @classmethod
-    def from_joint(cls, joint: LinearT, input_dim: int) -> 'CovariateLinear[LinearT]':
-        """Split a conditional on the vector `[u, w]` whose last `input_dim` entries are `w`."""
-        affine, input_coefficients = joint.affine.split_input(input_dim)
+    def from_joint(
+        cls, joint: LinearT, covariate_dim: int
+    ) -> 'CovariateLinear[LinearT]':
+        """Split a conditional on `[x, u]`, with covariates in the trailing entries."""
+        affine, coefficients = joint.affine.split_input(covariate_dim)
 
-        return cls(joint._replace(affine=affine), input_coefficients)
+        return cls(joint._replace(affine=affine), coefficients)
 
     def joint(self) -> LinearT:
-        """Conditional on the vector `[u, w]`, with `u` flattened; inverse of `from_joint`.
+        """Conditional on the joint vector `[x, u]`; inverse of `from_joint`.
 
         Evaluating it on joint values avoids per-query copies of the coefficients.
         """
@@ -46,7 +49,7 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
         coefficients = jnp.concatenate(
             [
                 affine.coefficients_flat,
-                self.input_coefficients,
+                self.coefficients,
             ],
             axis=-1,
         )
@@ -59,9 +62,9 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
         return self.linear.batch_shape
 
     @property
-    def input_dim(self) -> int:
-        """Dimension of the covariates $w$."""
-        return self.input_coefficients.shape[-1]
+    def covariate_dim(self) -> int:
+        """Dimension of the covariates $u$."""
+        return self.coefficients.shape[-1]
 
     @property
     def output_dim(self) -> int:
@@ -71,7 +74,7 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
     @property
     def dtype(self) -> jnp.dtype:
         """Data type."""
-        return jnp.result_type(self.linear.dtype, self.input_coefficients.dtype)
+        return jnp.result_type(self.linear.dtype, self.coefficients.dtype)
 
     @property
     def bias(self) -> jax.Array:  # (..., O)
@@ -100,16 +103,16 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
 
     def conditional(
         self,
-        inputs: jax.Array,  # (*B, *Q, I_w)
+        covariates: jax.Array,  # (*B, *Q, I_u)
     ) -> LinearT:  # (*B, *Q)
-        """Condition on covariates, leaving $u$ free.
+        """Condition on covariates, leaving the conditioning variable free.
 
-        Query axes of `inputs` become batch axes of the returned conditional.
+        Query axes of `covariates` become batch axes of the returned conditional.
         """
         query_shape = batch.split_prefix(
-            inputs.shape[:-1],
+            covariates.shape[:-1],
             self.batch_shape,
-            name='input batch shape',
+            name='covariate batch shape',
         )
         linear = self.linear.broadcast(
             query_shape,
@@ -117,15 +120,15 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
         )
 
         offset = batch.multiply_matvec(
-            self.input_coefficients,
-            inputs,
+            self.coefficients,
+            covariates,
             self.batch_shape,
         )
 
         return linear._replace(affine=linear.affine.shift_output(offset))
 
     def compose_input(self, affine: Affine) -> typing.Self:
-        """Precompose $u$ with $u=W'u'+b'$; covariates are unchanged."""
+        """Precompose the conditioning variable; covariates are unchanged."""
         return self._replace(linear=self.linear.compose_input(affine))
 
     def compose_output(
@@ -135,23 +138,23 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
         """Postcompose the output with $z=W'v+b'$."""
         return CovariateLinear(
             self.linear.compose_output(affine),
-            affine.coefficients_flat @ self.input_coefficients,
+            affine.coefficients_flat @ self.coefficients,
         )
 
 
 class CovariateCategorical(typing.NamedTuple):
     r"""Categorical distribution with covariates.
 
-    $$p(z=k \mid w) = \operatorname{softmax}_k(\log \pi_k + d_k \cdot w).$$
+    $$p(z=k \mid u) = \operatorname{softmax}_k(\log \pi_k + d_k \cdot u).$$
 
-    `dist` holds the baseline probabilities $\pi$, reached at $w = 0$, and
-    `input_coefficients` holds one row $d_k$ per category. Zero-width
-    coefficients mean no known inputs. Leading dimensions are batch dimensions,
+    `dist` holds the baseline probabilities $\pi$, reached at $u = 0$, and
+    `coefficients` holds one row $d_k$ per category. Zero-width coefficients
+    mean no covariates. Leading dimensions are batch dimensions,
     shared across all attributes.
     """
 
     dist: Categorical
-    input_coefficients: jax.Array  # (..., K, I_w)
+    coefficients: jax.Array  # (..., K, I_u)
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
@@ -164,9 +167,9 @@ class CovariateCategorical(typing.NamedTuple):
         return self.dist.num_categories
 
     @property
-    def input_dim(self) -> int:
-        """Dimension of the known inputs $w$."""
-        return self.input_coefficients.shape[-1]
+    def covariate_dim(self) -> int:
+        """Dimension of the covariates $u$."""
+        return self.coefficients.shape[-1]
 
     @property
     def probs(self) -> jax.Array:  # (..., K)
@@ -176,7 +179,7 @@ class CovariateCategorical(typing.NamedTuple):
     @property
     def dtype(self) -> jnp.dtype:
         """Data type."""
-        return jnp.result_type(self.dist.probs, self.input_coefficients)
+        return jnp.result_type(self.dist.probs, self.coefficients)
 
     def select(self, index: batch.SelT) -> typing.Self:
         """Index only batch dimensions, retaining this object type."""
@@ -202,21 +205,25 @@ class CovariateCategorical(typing.NamedTuple):
         """Relabel categories by permutation."""
         return type(self)(
             self.dist.permute_categories(permutation),
-            self.input_coefficients[..., permutation, :],
+            self.coefficients[..., permutation, :],
         )
 
     def conditional(
         self,
-        inputs: jax.Array,  # (*B, *Q, I_w)
+        covariates: jax.Array,  # (*B, *Q, I_u)
     ) -> Categorical:  # (*B, *Q)
-        """Condition on known inputs.
+        """Condition on covariates.
 
-        Query axes of `inputs` become batch axes of the returned distribution.
+        Query axes of `covariates` become batch axes of the returned distribution.
         """
-        probs = batch.align_array(self.dist.probs, self.batch_shape, inputs.shape[:-1])
+        probs = batch.align_array(
+            self.dist.probs,
+            self.batch_shape,
+            covariates.shape[:-1],
+        )
         offsets = batch.multiply_matvec(
-            self.input_coefficients,
-            inputs,
+            self.coefficients,
+            covariates,
             self.batch_shape,
         )
 

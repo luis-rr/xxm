@@ -37,6 +37,7 @@ Throughout the model-level discussion,
 * $z$ denotes a discrete latent state;
 * $x$ denotes a continuous latent state;
 * $y$ denotes an observation.
+* $u$ denotes known inputs.
 
 The main dimensions are
 
@@ -48,9 +49,10 @@ The main dimensions are
 | $L$              | number of autoregressive lags       |
 | $D_x$            | continuous latent dimension         |
 | $D_y$            | observation dimension               |
+| $D_u$            | known-input dimension               |
 | $I,O$            | generic input and output dimensions |
 
-For mathematical objects that are not specifically latent states or observations, neutral variables such as $u$ and $v$ are preferred.
+For mathematical objects that are not specifically latent states, observations, or known inputs, neutral variables such as $v$ may be retained. Model-level conditional notation uses $x$ for a conditioning latent variable, $y$ for an output, and $u$ for known covariates.
 
 A **distribution** is normalized. A **potential** is a nonnegative factor that need not be normalized. If
 
@@ -127,12 +129,12 @@ have different orientations and are not interchangeable.
 Many of the conditional distributions in `xxm` share the same deterministic component: an affine map
 
 $$
-f(u)=Wu+b,
+f(x)=Wx+b,
 $$
 
 where $W$ contains linear coefficients and $b$ is a bias.
 
-For vector-valued $u\in\mathbb R^I$ and $f(u)\in\mathbb R^O$,
+For vector-valued $x\in\mathbb R^I$ and $f(x)\in\mathbb R^O$,
 
 $$
 W\in\mathbb R^{O\times I},
@@ -143,17 +145,17 @@ $$
 The distinction between the affine map and the distribution built around it is useful. The same map can define the conditional mean of a Gaussian distribution,
 
 $$
-v\mid u
+y\mid x
 \sim
-\mathcal N(Wu+b,\Sigma),
+\mathcal N(Wx+b,\Sigma),
 $$
 
 or the conditional log rate of a Poisson distribution,
 
 $$
-v\mid u
+y\mid x
 \sim
-\operatorname{Poisson}(\exp(Wu+b)).
+\operatorname{Poisson}(\exp(Wx+b)).
 $$
 
 It also describes latent dynamics, emission mappings, autoregressive predictors, and changes of latent coordinates.
@@ -408,61 +410,61 @@ This closure under affine transformations is one of the central reasons Gaussian
 A linear-Gaussian conditional has the form
 
 $$
-v\mid u
+y\mid x
 \sim
-\mathcal N(Wu+b,\Sigma).
+\mathcal N(Wx+b,\Sigma).
 $$
 
-For a deterministic input $u$,
+For a deterministic conditioning value $x$,
 
 $$
-\mathbb E[v\mid u]
+\mathbb E[y\mid x]
 =
-Wu+b
+Wx+b
 $$
 
 and
 
 $$
-\operatorname{Cov}(v\mid u)=\Sigma.
+\operatorname{Cov}(y\mid x)=\Sigma.
 $$
 
-Now suppose the input is itself Gaussian,
+Now suppose $x$ is itself Gaussian,
 
 $$
-u\sim\mathcal N(\mu_u,\Sigma_u).
+x\sim\mathcal N(\mu_x,\Sigma_x).
 $$
 
 Writing
 
 $$
-v=Wu+b+\varepsilon,
+y=Wx+b+\varepsilon,
 \qquad
 \varepsilon\sim\mathcal N(0,\Sigma),
 $$
 
-with $\varepsilon$ independent of $u$, gives
+with $\varepsilon$ independent of $x$, gives
 
 $$
-\mathbb E[v]
+\mathbb E[y]
 =
-W\mu_u+b
+W\mu_x+b
 $$
 
 and
 
 $$
-\operatorname{Cov}(v)
+\operatorname{Cov}(y)
 =
-W\Sigma_uW^\top+\Sigma.
+W\Sigma_xW^\top+\Sigma.
 $$
 
 The input-output cross-covariance is
 
 $$
-\operatorname{Cov}(u,v)
+\operatorname{Cov}(x,y)
 =
-\Sigma_uW^\top.
+\Sigma_xW^\top.
 $$
 
 These identities allow linear-Gaussian conditionals to be fitted directly from joint moments.
@@ -659,41 +661,41 @@ $$
 A linear-Poisson conditional uses an affine predictor for the log rate:
 
 $$
-v\mid u
+y\mid x
 \sim
-\operatorname{Poisson}(\lambda(u)),
+\operatorname{Poisson}(\lambda(x)),
 $$
 
 with
 
 $$
-\eta(u)
+\eta(x)
 =
-\log\lambda(u)
+\log\lambda(x)
 =
-Wu+b.
+Wx+b.
 $$
 
 Equivalently,
 
 $$
-v\mid u
+y\mid x
 \sim
-\operatorname{Poisson}(\exp(Wu+b)).
+\operatorname{Poisson}(\exp(Wx+b)).
 $$
 
-The affine structure is particularly useful when $u$ is Gaussian.
+The affine structure is particularly useful when $x$ is Gaussian.
 
 Suppose
 
 $$
-u\sim\mathcal N(\mu,\Sigma).
+x\sim\mathcal N(\mu,\Sigma).
 $$
 
 Then the log rate
 
 $$
-\eta=Wu+b
+\eta=Wx+b
 $$
 
 is Gaussian, with
@@ -719,7 +721,7 @@ m_{\eta,i}
 =
 \mathbb E[\eta_i],
 \qquad
-s_{\eta,i}^2
+\sigma_{\eta,i}^2
 =
 \operatorname{Var}(\eta_i).
 $$
@@ -734,38 +736,38 @@ $$
 \exp
 \left(
 m_{\eta,i}
-+\frac12s_{\eta,i}^2
++\frac12\sigma_{\eta,i}^2
 \right).
 $$
 
 This identity is important later. A Poisson observation model is not Gaussian in its input, but several of its expectations under a Gaussian input remain available in closed form.
 
-For a fixed observed count $v_i$,
+For a fixed observed count $y_i$,
 
 $$
-\log p(v_i\mid u)
+\log p(y_i\mid x)
 =
-v_i\eta_i
+y_i\eta_i
 -
 e^{\eta_i}
 -
-\log(v_i!).
+-log(y_i!).
 $$
 
-Taking the expectation under a Gaussian distribution for $u$,
+Taking the expectation under a Gaussian distribution for $x$,
 
 $$
-\mathbb E[\log p(v_i\mid u)]
+\mathbb E[\log p(y_i\mid x)]
 =
-v_i m_{\eta,i}
+y_i m_{\eta,i}
 -
 \exp
 \left(
 m_{\eta,i}
-+\frac12s_{\eta,i}^2
++\frac12\sigma_{\eta,i}^2
 \right)
 -
-\log(v_i!).
+-\log(y_i!).
 $$
 
 Thus an expected Poisson log likelihood can be evaluated exactly from the mean and covariance of a Gaussian input even though the posterior induced by a Poisson likelihood is not itself Gaussian.

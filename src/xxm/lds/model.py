@@ -129,7 +129,7 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
             'initial_covariance': self.core.initial.dist.covariance,
             'dynamics_coefficients': self.core.dynamics.latent_coefficients,
             'dynamics_input_coefficients': self.core.dynamics.input_coefficients,
-            'dynamics_input_selector': self.core.dynamics.input_selector,
+            'dynamics_input_selector': self.core.dynamics.selector,
             'dynamics_bias': self.core.dynamics.dist.bias,
             'dynamics_covariance': self.core.dynamics.dist.linear.covariance,
             'emissions': tuple(
@@ -164,7 +164,7 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
         dynamics = GaussianLinearDynamics.from_components(
             latent_coefficients=params['dynamics_coefficients'],
             input_coefficients=params['dynamics_input_coefficients'],
-            input_selector=params['dynamics_input_selector'],
+            selector=params['dynamics_input_selector'],
             bias=params['dynamics_bias'],
             covariance=params['dynamics_covariance'],
         )

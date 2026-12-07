@@ -36,7 +36,7 @@ def make_scalar_poisson_model() -> Model[PoissonEmissions]:
                 ),
                 0,
             ),
-            input_selector=jnp.zeros((0, 0)),
+            selector=jnp.zeros((0, 0)),
         ),
         emissions=ContinuousEmissionsCollection(
             (
@@ -114,7 +114,7 @@ def test_hidden_timesteps_keep_known_inputs_and_padding_excludes_transitions():
         dynamics=GaussianLinearDynamics.from_components(
             latent_coefficients=jnp.eye(1),
             input_coefficients=jnp.array([[2.0]]),
-            input_selector=jnp.eye(1),
+            selector=jnp.eye(1),
             bias=jnp.zeros(1),
             covariance=jnp.eye(1),
         ),

@@ -109,7 +109,7 @@ def init_from_emissions(
                 (num_states, num_states, transition_selector.shape[-2]),
                 dtype=dtype,
             ),
-            input_selector=transition_selector,
+            selector=transition_selector,
         ),
         emissions=emissions,
     )

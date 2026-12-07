@@ -39,7 +39,7 @@ def _make_emissions(
 
     return AREmissions(
         dist=CovariateLinear(linear, jnp.zeros((num_states, observation_dim, 0))),
-        input_selector=jnp.zeros((0, 0)),
+        selector=jnp.zeros((0, 0)),
     )
 
 

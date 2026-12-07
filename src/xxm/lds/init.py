@@ -153,7 +153,7 @@ def _init_dynamics(
     latents: jax.Array,
     data: Dataset,
     *,
-    input_selector: jax.Array,
+    dynamics_selector: jax.Array,
     ridge: float,
     covariance_floor: float,
 ) -> GaussianLinearDynamics:
@@ -163,7 +163,7 @@ def _init_dynamics(
     usable = data.lengths.transitions().clear(observed[..., :-1] & observed[..., 1:])
 
     latent_dim = latents.shape[-1]
-    selected_dim = input_selector.shape[-2]
+    selected_dim = dynamics_selector.shape[-2]
     predictor_dim = latent_dim + selected_dim
     num_usable = int(jnp.sum(usable))
 
@@ -188,7 +188,7 @@ def _init_dynamics(
     predictors = jnp.concatenate(
         [
             latents[..., :-1, :],
-            data.transition_inputs() @ input_selector.T,
+            data.transition_inputs() @ dynamics_selector.T,
         ],
         axis=-1,
     )
@@ -202,7 +202,7 @@ def _init_dynamics(
 
     return GaussianLinearDynamics(
         dist=CovariateLinear.from_joint(dist, selected_dim),
-        input_selector=input_selector,
+        selector=dynamics_selector,
     )
 
 
@@ -251,7 +251,7 @@ def init_from_latents(
         dynamics=_init_dynamics(
             latents,
             data,
-            input_selector=dynamics_selector,
+            dynamics_selector=dynamics_selector,
             ridge=ridge,
             covariance_floor=covariance_floor,
         ),

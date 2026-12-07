@@ -199,15 +199,13 @@ class SLDS(
         return {
             'initial_probs': self.core.state_initial.dist.probs,
             'transition_probs': self.core.transitions.dist.probs,
-            'transition_input_coefficients': (
-                self.core.transitions.dist.input_coefficients
-            ),
-            'transition_input_selector': self.core.transitions.input_selector,
+            'transition_input_coefficients': (self.core.transitions.dist.coefficients),
+            'transition_input_selector': self.core.transitions.selector,
             'latent_initial_means': self.core.latent_initial.dist.mean,
             'latent_initial_covariances': self.core.latent_initial.dist.covariance,
             'dynamics_coefficients': self.core.dynamics.latent_coefficients,
             'dynamics_input_coefficients': self.core.dynamics.input_coefficients,
-            'dynamics_input_selector': self.core.dynamics.input_selector,
+            'dynamics_input_selector': self.core.dynamics.selector,
             'dynamics_bias': self.core.dynamics.dist.bias,
             'dynamics_covariances': self.core.dynamics.dist.linear.covariance,
             'emissions': tuple(
@@ -244,7 +242,7 @@ class SLDS(
                 transitions=CategoricalTransitions.from_components(
                     probs=params['transition_probs'],
                     input_coefficients=params['transition_input_coefficients'],
-                    input_selector=params['transition_input_selector'],
+                    selector=params['transition_input_selector'],
                 ),
                 latent_initial=StateConditionedGaussian(
                     dist=FullGaussian.from_moments(
@@ -255,7 +253,7 @@ class SLDS(
                 dynamics=GaussianLinearSwitchingDynamics.from_components(
                     latent_coefficients=params['dynamics_coefficients'],
                     input_coefficients=params['dynamics_input_coefficients'],
-                    input_selector=params['dynamics_input_selector'],
+                    selector=params['dynamics_input_selector'],
                     bias=params['dynamics_bias'],
                     covariance=params['dynamics_covariances'],
                 ),

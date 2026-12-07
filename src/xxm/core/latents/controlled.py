@@ -12,7 +12,7 @@ DistT = typing.TypeVar('DistT', bound=batch.Batchable)
 class Controlled(typing.NamedTuple, typing.Generic[DistT]):
     r"""Component whose distribution reads known inputs through a fixed selector.
 
-    The selector $G$ (`input_selector`) maps raw inputs $u$ to the selected
+    The selector $G$ (`selector`) maps raw inputs $u$ to the selected
     inputs $G u$, which `dist` takes as covariates. Only the covariate
     coefficients in `dist` are learned. A selector with zero rows ignores
     inputs. Components whose `dist` carries a state axis override
@@ -23,7 +23,7 @@ class Controlled(typing.NamedTuple, typing.Generic[DistT]):
     # The selector stays on the component so that it consumes raw inputs: data
     # stays model-agnostic and every entry point works on `Dataset.inputs`.
     # Selecting costs O(T D_u D_s) per use, negligible next to inference.
-    input_selector: jax.Array  # (*B, D_s, D_u)
+    selector: jax.Array  # (*B, D_s, D_u)
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
@@ -47,13 +47,13 @@ class Controlled(typing.NamedTuple, typing.Generic[DistT]):
     @property
     def input_dim(self) -> int:
         """Dimension $D_u$ of the raw known inputs."""
-        return self.input_selector.shape[-1]
+        return self.selector.shape[-1]
 
     @property
     def selected_dim(self) -> int:
         """Dimension $D_s$ of the selected inputs $G u$."""
-        return self.input_selector.shape[-2]
+        return self.selector.shape[-2]
 
     def selected_inputs(self, inputs: jax.Array) -> jax.Array:
         """Map raw inputs `(*B, *Q, D_u)` to selected inputs `(*B, *Q, D_s)`."""
-        return batch.multiply_matvec(self.input_selector, inputs, self.batch_shape)
+        return batch.multiply_matvec(self.selector, inputs, self.batch_shape)

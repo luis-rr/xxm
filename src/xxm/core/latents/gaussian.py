@@ -165,7 +165,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
         *,
         latent_coefficients: jax.Array,
         input_coefficients: jax.Array,
-        input_selector: jax.Array,
+        selector: jax.Array,
         bias: jax.Array,
         covariance: jax.Array,
     ) -> typing.Self:
@@ -178,7 +178,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
 
         return cls(
             dist=CovariateLinear(linear, jnp.asarray(input_coefficients)),
-            input_selector=jnp.asarray(input_selector),
+            selector=jnp.asarray(selector),
         )
 
     def compute_pair_potentials(self, inputs: Sequences) -> GaussianPairPotential:
@@ -205,7 +205,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
     @property
     def input_coefficients(self) -> jax.Array:
         """Selected-input coefficients $B$."""
-        return self.dist.input_coefficients
+        return self.dist.coefficients
 
     def conditional(
         self,
@@ -471,7 +471,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
         latents: jax.Array,
         *,
         inputs: jax.Array,
-        input_selector: jax.Array,
+        selector: jax.Array,
         ridge=gaussian_fit.DEFAULT_RIDGE,
         covariance_floor=gaussian_fit.DEFAULT_COV_FLOOR_INIT,
     ) -> typing.Self:
@@ -479,14 +479,14 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
         Fit linear dynamics to known latent trajectories.
 
         `inputs[..., t, :]` is paired with the transition from
-        `latents[..., t - 1, :]` to `latents[..., t, :]`. `input_selector` has
+        `latents[..., t - 1, :]` to `latents[..., t, :]`. `selector` has
         shape `(*B, D_s, D_u)`, with `*B` the latent batch.
         """
         if inputs.shape[:-1] != latents.shape[:-1]:
             raise ValueError('inputs must align with latent batch and time dimensions')
 
         batch_shape = latents.shape[:-2]
-        inputs = batch.multiply_matvec(input_selector, inputs, batch_shape)
+        inputs = batch.multiply_matvec(selector, inputs, batch_shape)
 
         def fit_one(
             latents_i: jax.Array,
@@ -515,8 +515,8 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
         )
 
         return cls(
-            CovariateLinear.from_joint(fitted, input_selector.shape[-2]),
-            jnp.asarray(input_selector),
+            CovariateLinear.from_joint(fitted, selector.shape[-2]),
+            jnp.asarray(selector),
         )
 
 

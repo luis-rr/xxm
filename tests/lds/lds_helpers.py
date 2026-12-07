@@ -28,7 +28,7 @@ def make_model() -> Model[GaussianEmissions]:
                 ),
                 0,
             ),
-            input_selector=jnp.zeros((0, 0)),
+            selector=jnp.zeros((0, 0)),
         ),
         emissions=ContinuousEmissionsCollection(
             (

@@ -65,7 +65,7 @@ def _stationary_transitions(probs):
     return CategoricalTransitions.from_components(
         probs=probs,
         input_coefficients=jnp.zeros((*probs.shape, 0), dtype=probs.dtype),
-        input_selector=jnp.zeros((*probs.shape[:-2], 0, 0), dtype=probs.dtype),
+        selector=jnp.zeros((*probs.shape[:-2], 0, 0), dtype=probs.dtype),
     )
 
 

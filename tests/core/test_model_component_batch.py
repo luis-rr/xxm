@@ -112,7 +112,7 @@ def test_from_latents_matches_independent_sequences(component_type):
     kwargs: dict[str, typing.Any] = (
         {
             'inputs': jnp.empty(B + (T, 0), dtype=latents.dtype),
-            'input_selector': jnp.zeros(B + (0, 0), dtype=latents.dtype),
+            'selector': jnp.zeros(B + (0, 0), dtype=latents.dtype),
         }
         if component_type is GaussianLinearDynamics
         else {}

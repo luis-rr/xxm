@@ -485,8 +485,8 @@ class Dataset:
     Both temporal components share batch shape `*B`, padded time size `T`, and
     contiguous valid prefixes. `visible` marks accessible observations with
     `True` and deliberately withheld observations with `False`; it gates
-    observation likelihoods only. Inputs at `t` affect `x[t-1] -> x[t]`; input
-    zero is unused by an autonomous initial distribution.
+    observation likelihoods only. Inputs at `t` affect `x[t-1] -> x[t]`.
+    Input zero is unused by autonomous initial distributions and latent dynamics.
 
     Public construction validates compatibility, visibility, and finite input values
     on the host. Transformations and PyTree reconstruction skip those checks.

@@ -195,7 +195,7 @@ def test_gaussian_dynamics_ignore_padded_transition_moments_and_inputs():
     dynamics = GaussianLinearDynamics.from_components(
         latent_coefficients=jnp.eye(1),
         input_coefficients=jnp.ones((1, 1)),
-        input_selector=jnp.eye(1),
+        selector=jnp.eye(1),
         bias=jnp.zeros(1),
         covariance=jnp.eye(1),
     )

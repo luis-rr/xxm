@@ -96,7 +96,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
 
     `dist` holds one categorical row per previous state $i$: baseline
     probabilities $P_{i\cdot}$, reached when the selected inputs are zero, and
-    input coefficients $w_{i\cdot}$. The fixed selector $G$ (`input_selector`)
+    input coefficients $w_{i\cdot}$. The fixed selector $G$ (`selector`)
     maps raw inputs $u_t$ to the selected inputs $G u_t$. A selector with zero
     rows gives stationary transitions. Inputs at time $t$ drive the transition
     into $z_t$.
@@ -111,7 +111,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         *,
         probs: jax.Array,  # (*B, K, K)
         input_coefficients: jax.Array,  # (*B, K, K, D_s)
-        input_selector: jax.Array,  # (*B, D_s, D_u)
+        selector: jax.Array,  # (*B, D_s, D_u)
     ) -> typing.Self:
         """Construct transitions from probabilities and selected-input coefficients."""
         return cls(
@@ -119,7 +119,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
                 Categorical(jnp.asarray(probs)),
                 jnp.asarray(input_coefficients),
             ),
-            input_selector=jnp.asarray(input_selector),
+            selector=jnp.asarray(selector),
         )
 
     @property
@@ -326,7 +326,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         # Warm start: current baseline logits and the mean row of input coefficients.
         probs = self.dist.probs
         logits = jnp.log(jnp.maximum(probs, jnp.finfo(probs.dtype).tiny))
-        shared = jnp.mean(self.dist.input_coefficients, axis=-3)  # (*B, K, D_s)
+        shared = jnp.mean(self.dist.coefficients, axis=-3)  # (*B, K, D_s)
 
         def fit_one(pairs_i, values_i, logits_i, shared_i):
             return categorical_fit.transitions_from_pairs(
@@ -352,7 +352,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
             Categorical(jax.nn.softmax(logits, axis=-1)),
             jnp.broadcast_to(
                 shared[..., None, :, :],
-                self.dist.input_coefficients.shape,
+                self.dist.coefficients.shape,
             ),
         )
         fitted = filter_valid_batches(
@@ -406,6 +406,6 @@ def categorical_from_params(
         CategoricalTransitions.from_components(
             probs=transition_probs,
             input_coefficients=transition_input_coefficients,
-            input_selector=transition_input_selector,
+            selector=transition_input_selector,
         ),
     )

@@ -41,7 +41,7 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
         *,
         latent_coefficients: jax.Array,
         input_coefficients: jax.Array,
-        input_selector: jax.Array,
+        selector: jax.Array,
         bias: jax.Array,
         covariance: jax.Array,
     ) -> typing.Self:
@@ -54,7 +54,7 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
 
         return cls(
             dist=CovariateLinear(linear, jnp.asarray(input_coefficients)),
-            input_selector=jnp.asarray(input_selector),
+            selector=jnp.asarray(selector),
         )
 
     @property
@@ -78,7 +78,7 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
 
     @property
     def input_coefficients(self) -> jax.Array:
-        return self.dist.input_coefficients
+        return self.dist.coefficients
 
     def conditional(self, inputs: jax.Array) -> FullLinearGaussian:
         """Condition on inputs `(*B, *Q, D_u)`, returning batch `(*B, *Q, K)`."""
