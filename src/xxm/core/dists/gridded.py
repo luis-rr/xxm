@@ -155,7 +155,7 @@ def _temporal_parameters(
     return means, covariances
 
 
-class GriddedDistribution(typing.NamedTuple):
+class GriddedDistribution(batch.Batched):
     """Absolute cell probabilities on a finite rectilinear grid.
 
     mass: (*B, G1, ..., GD)
@@ -211,24 +211,6 @@ class GriddedDistribution(typing.NamedTuple):
         """Residual mass outside the grid, including quadrature error."""
         axes = tuple(range(self.mass.ndim - self.variable_dim, self.mass.ndim))
         return 1.0 - jnp.sum(self.mass, axis=axes)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
-
-    def get(self, index: batch.SelT | None = None) -> typing.Self:
-        return batch.get(self, index)
 
     @classmethod
     def from_gaussian(
@@ -312,7 +294,7 @@ class GriddedDistribution(typing.NamedTuple):
 # memory and plotting cost (decisive for 2D over time), not integration cost.
 # Bins should be narrow relative to the motion of the mean, or within-bin
 # drift is shown as spread.
-class TemporalGriddedDistribution(typing.NamedTuple):
+class TemporalGriddedDistribution(batch.Batched):
     """Time-indexed grids with contiguous valid-prefix lengths.
 
     dist.mass: (*B, T, G1, ..., GD)
@@ -361,24 +343,6 @@ class TemporalGriddedDistribution(typing.NamedTuple):
         mass = mass / jnp.where(divisor > 0, divisor, jnp.nan)
         edges = tuple(jnp.take(edge, 0, axis=time_axis) for edge in self.dist.edges)
         return GriddedDistribution(mass, edges)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
-
-    def get(self, index: batch.SelT | None = None) -> typing.Self:
-        return batch.get(self, index)
 
     @classmethod
     def from_gaussian(

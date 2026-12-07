@@ -6,7 +6,6 @@ import typing
 import jax
 import jax.numpy as jnp
 
-from xxm.core import batch
 from xxm.core.affine import Affine
 from xxm.core.dists.gaussian import FullGaussian
 from xxm.core.optim import gaussian_full as _gaussian_full_fit
@@ -377,10 +376,7 @@ def zscore_gaussian(gaussian: FullGaussian) -> Affine:
     centers each variable at zero and scales it to unit marginal variance.
     """
     if gaussian.batch_shape:
-        gaussian = batch.flatten_batch(
-            gaussian,
-            gaussian.batch_shape,
-        )
+        gaussian = gaussian.reshape((-1,))
         gaussian = _gaussian_full_fit.from_moment_match(gaussian)
 
     scale = jnp.sqrt(gaussian.variance)

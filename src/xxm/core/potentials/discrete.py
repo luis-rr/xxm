@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import typing
-
 import jax
 import jax.numpy as jnp
 import jax.scipy as jsp
@@ -13,7 +11,7 @@ from xxm.core.dists.discrete import Categorical, DiscreteMarginals
 from xxm.core.lengths import Lengths
 
 
-class DiscretePotential(typing.NamedTuple):
+class DiscretePotential(batch.Batched):
     r"""Unary log potential.
 
     $$\ell_t(k) = \log \phi_t(z_t=k).$$
@@ -42,26 +40,6 @@ class DiscretePotential(typing.NamedTuple):
         """Number of states."""
         return self.log_values.shape[-1]
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
     def expected_log_potential(
         self,
         posterior: DiscreteMarginals,
@@ -88,7 +66,7 @@ class DiscretePotential(typing.NamedTuple):
 #     return jnp.where(chain.lengths.values[..., None] > 0, chain.initial_probs, 1)
 
 
-class DiscreteChainPotentials(typing.NamedTuple):
+class DiscreteChainPotentials(batch.Batched):
     """Initial and pairwise factors of a discrete Markov chain."""
 
     initial: jax.Array  # (*B, K)
@@ -98,16 +76,6 @@ class DiscreteChainPotentials(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         return self.initial.shape[:-1]
-
-    def broadcast(
-        self,
-        shape,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
 
     def expected_log_potential(
         self,

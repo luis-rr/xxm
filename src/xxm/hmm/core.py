@@ -21,7 +21,7 @@ class Sample(typing.NamedTuple):
     observations: Sequences
 
 
-class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
+class Model(batch.Batched, typing.Generic[EmissionsT]):
     r"""
     Hidden Markov Model with discrete latent states.
 
@@ -42,32 +42,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Independent parameter batches shared by all model components."""
-        batch.require_same_shape(
-            self.initial.batch_shape,
-            self.transitions.batch_shape,
-            self.emissions.batch_shape,
-        )
-        if self.initial.num_states != self.transitions.num_states or any(
-            emission.num_states != self.initial.num_states
-            for emission in self.emissions.emissions
-        ):
-            raise ValueError('HMM components must share their number of states')
         return self.initial.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:

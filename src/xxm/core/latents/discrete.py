@@ -11,12 +11,11 @@ from xxm.core.dists.covariate import CovariateCategorical
 from xxm.core.dists.discrete import Categorical, DiscreteMarginals
 from xxm.core.latents.controlled import Controlled
 from xxm.core.optim import categorical as categorical_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.optim.newton import DEFAULT_OPTIM_PARAMS, OptimParams
 from xxm.core.potentials.discrete import DiscreteChainPotentials
 
 
-class CategoricalInitial(typing.NamedTuple):
+class CategoricalInitial(batch.Batched):
     r"""Initial distribution $p(z_0)$ for discrete latent state."""
 
     dist: Categorical  # structural batch *B
@@ -24,21 +23,6 @@ class CategoricalInitial(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         return self.dist.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:
@@ -81,7 +65,7 @@ class CategoricalInitial(typing.NamedTuple):
         counts = jnp.sum(starts, axis=-2)
         fitted = categorical_fit.from_counts(counts, pseudocount=pseudocount)
 
-        return self._replace(dist=filter_valid_batches(fitted, self.dist, counts))
+        return self._replace(dist=batch.where_supported(fitted, self.dist, counts))
 
     def compute_potential(self) -> jax.Array:
         """Initial-state probabilities as a discrete potential."""
@@ -103,7 +87,6 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
     """
 
     # `dist` is batched (*B, K); K is the previous state axis.
-    __slots__ = ()
 
     @classmethod
     def from_components(
@@ -124,7 +107,6 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
 
     @property
@@ -146,7 +128,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         """
         rows = self._next_state_rows(inputs)
 
-        return batch.take_along_last_batch(rows, rows.batch_shape, previous)
+        return rows.gather(previous)
 
     def _next_state_rows(self, inputs: jax.Array) -> Categorical:
         """Next-state distributions, batch `(*B, *Q, K)` with previous states last."""
@@ -298,7 +280,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
             expected_transitions,
             pseudocount=pseudocount,
         )
-        fitted = filter_valid_batches(
+        fitted = batch.where_supported(
             fitted,
             self.dist.dist,
             expected_transitions,
@@ -355,7 +337,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
                 self.dist.coefficients.shape,
             ),
         )
-        fitted = filter_valid_batches(
+        fitted = batch.where_supported(
             fitted,
             self.dist,
             expected_transitions,

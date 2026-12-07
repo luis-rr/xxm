@@ -563,13 +563,6 @@ def _linear_from_batched_marginals(
         initial_affine=initial_affine,
     )
 
-    flat_weights = batch.flatten_batch(weights, batch_shape)
-    flat_initial = (
-        None
-        if initial_affine is None
-        else batch.flatten_batch(initial_affine, batch_shape)
-    )
-
     def fit_one(
         sample_weights: jax.Array,
         sample_initial: Affine | None,
@@ -586,14 +579,12 @@ def _linear_from_batched_marginals(
             ridge=ridge,
         )
 
-    if flat_initial is None:
-        fitted = jax.vmap(lambda sample_weights: fit_one(sample_weights, None))(
-            flat_weights
-        )
-    else:
-        fitted = jax.vmap(fit_one)(flat_weights, flat_initial)
-
-    return batch.unflatten_batch(fitted, batch_shape)
+    return batch.vmap_batch(
+        fit_one,
+        weights,
+        initial_affine,
+        batch_shape=batch_shape,
+    )
 
 
 def linear_from_marginals(

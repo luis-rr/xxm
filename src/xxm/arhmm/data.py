@@ -29,7 +29,7 @@ def lagged_observations(
     )
 
 
-class ARWeightedObservations(typing.NamedTuple):
+class ARWeightedObservations(batch.Batched):
     """Weighted targets and lagged predictors on the compact AR timeline."""
 
     observations: WeightedObservations
@@ -46,11 +46,8 @@ class ARWeightedObservations(typing.NamedTuple):
     def safe_predictors(self) -> jax.Array:
         return self.observations.safe_aligned(self.predictors)
 
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
 
-
-class ARDataset(typing.NamedTuple):
+class ARDataset(batch.Batched):
     """
     Prepared autoregressive view of a common Dataset.
 
@@ -225,37 +222,6 @@ class ARDataset(typing.NamedTuple):
 
         if bool(jnp.any(self.visible.values & ~valid)):
             raise ValueError('visible must be false outside valid AR prefixes')
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(
-        self,
-        permutation,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.permute(
-            self,
-            permutation,
-            axis=axis,
-        )
-
-    def move_axis(
-        self,
-        source: int,
-        destination: int,
-    ) -> typing.Self:
-        return batch.move_axis(
-            self,
-            source,
-            destination,
-        )
 
     def transition_inputs(self) -> jax.Array:
         """

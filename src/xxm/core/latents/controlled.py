@@ -9,7 +9,7 @@ from xxm.core import batch
 DistT = typing.TypeVar('DistT', bound=batch.Batchable)
 
 
-class Controlled(typing.NamedTuple, typing.Generic[DistT]):
+class Controlled(batch.Batched, typing.Generic[DistT]):
     r"""Component whose distribution reads known inputs through a fixed selector.
 
     The selector $G$ (`selector`) maps raw inputs $u$ to the selected
@@ -28,21 +28,6 @@ class Controlled(typing.NamedTuple, typing.Generic[DistT]):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         return self.dist.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def input_dim(self) -> int:

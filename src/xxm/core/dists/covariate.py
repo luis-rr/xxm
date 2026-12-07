@@ -17,7 +17,7 @@ LinearT = typing.TypeVar(
 )
 
 
-class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
+class CovariateLinear(batch.Batched, typing.Generic[LinearT]):
     r"""Linear conditional distribution with covariates.
 
     The linear predictor of `linear`, $Wx + b$, gains a term $Du$ for known
@@ -72,34 +72,9 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
         return self.linear.output_dim
 
     @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return jnp.result_type(self.linear.dtype, self.coefficients.dtype)
-
-    @property
     def bias(self) -> jax.Array:  # (..., O)
         """Bias $b$."""
         return self.linear.affine.bias
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     def conditional(
         self,
@@ -142,7 +117,7 @@ class CovariateLinear(typing.NamedTuple, typing.Generic[LinearT]):
         )
 
 
-class CovariateCategorical(typing.NamedTuple):
+class CovariateCategorical(batch.Batched):
     r"""Categorical distribution with covariates.
 
     $$p(z=k \mid u) = \operatorname{softmax}_k(\log \pi_k + d_k \cdot u).$$
@@ -175,31 +150,6 @@ class CovariateCategorical(typing.NamedTuple):
     def probs(self) -> jax.Array:  # (..., K)
         r"""Baseline probabilities $\pi$."""
         return self.dist.probs
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return jnp.result_type(self.dist.probs, self.coefficients)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     def permute_categories(self, permutation: jax.Array) -> typing.Self:
         """Relabel categories by permutation."""

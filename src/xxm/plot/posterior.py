@@ -117,7 +117,7 @@ def plot_posterior_over_time(
     with `symbol` and the variable index.
     """
     if posterior.batch_shape:
-        posteriors = [posterior.get(k) for k in range(posterior.batch_shape[0])]
+        posteriors = [posterior.item(k) for k in range(posterior.batch_shape[0])]
     else:
         posteriors = [posterior]
     columns = len(posteriors)

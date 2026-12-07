@@ -8,6 +8,7 @@ import jax.numpy as jnp
 from xxm.arhmm.core import Model as ARHMMModel
 from xxm.arhmm.core import Posterior as ARHMMPosterior
 from xxm.arhmm.data import ARDatasetCollection
+from xxm.core import batch
 from xxm.core.data import Dataset, DatasetCollection
 from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.gaussian import (
@@ -27,7 +28,6 @@ from xxm.core.optim import categorical as categorical_fit
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import gaussian_full as gaussian_full_fit
 from xxm.core.optim import poisson as poisson_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.optim.gaussian import CovarianceType
 from xxm.lds.init import (
     _masked_pca_latents,
@@ -130,7 +130,7 @@ def _init_state_conditioned_initial_from_pseudo_latents(
         axis=0,
     )
 
-    fitted = filter_valid_batches(
+    fitted = batch.where_supported(
         fitted,
         fallback,
         state_weights,

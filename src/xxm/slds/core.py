@@ -25,7 +25,7 @@ class Sample(typing.NamedTuple):
     observations: Sequences
 
 
-class Posterior(typing.NamedTuple):
+class Posterior(batch.Batched):
     r"""
     Structured mean-field posterior over discrete states $z$ and continuous latents $x$.
 
@@ -46,27 +46,7 @@ class Posterior(typing.NamedTuple):
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        batch.require_same_shape(self.discrete.batch_shape, self.continuous.batch_shape)
-        if self.discrete.max_steps != self.continuous.max_steps:
-            raise ValueError(
-                'discrete and continuous posteriors must share time dimensions'
-            )
         return self.discrete.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     def permute_states(self, permutation: jax.Array) -> typing.Self:
         r"""Relabel discrete states $z$ by permutation."""
@@ -85,7 +65,7 @@ class Posterior(typing.NamedTuple):
         return self.discrete.entropy() + self.continuous.entropy()
 
 
-class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
+class Model(batch.Batched, typing.Generic[EmissionsT]):
     r"""Switching linear dynamical system.
 
     Each continuous latent has an aligned discrete state. ``z[0]`` selects the
@@ -104,41 +84,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        batch.require_same_shape(
-            self.state_initial.batch_shape,
-            self.transitions.batch_shape,
-            self.latent_initial.batch_shape,
-            self.dynamics.batch_shape,
-            self.emissions.batch_shape,
-        )
-        if any(
-            component.num_states != self.num_states
-            for component in (self.state_initial, self.transitions, self.latent_initial)
-        ):
-            raise ValueError('SLDS components must share their number of states')
-        if self.latent_initial.dist.variable_dim != self.dynamics.latent_dim:
-            raise ValueError('initial and dynamics latent dimensions must match')
-        if any(
-            emission.latent_dim != self.dynamics.latent_dim
-            for emission in self.emissions.emissions
-        ):
-            raise ValueError('emission and dynamics latent dimensions must match')
         return self.state_initial.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:

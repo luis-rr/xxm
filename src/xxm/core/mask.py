@@ -13,7 +13,7 @@ FillT = jax.Array | bool | int | float
 
 @jax.tree_util.register_pytree_node_class
 @dataclasses.dataclass(frozen=True, eq=False)
-class ArbitraryMask:
+class ArbitraryMask(batch.Batched, register=False):
     """Arbitrary boolean temporal mask with shape `(*B, T)`.
 
     Leading dimensions are structural batch dimensions. The final dimension is
@@ -97,7 +97,7 @@ class ArbitraryMask:
         return self
 
     def flatten(self) -> typing.Self:
-        return batch.flatten_batch(self, self.batch_shape)
+        return self.reshape((-1,))
 
     def adjacent_pairs(self) -> typing.Self:
         """Require both adjacent entries, retaining the structural batch shape."""
@@ -106,26 +106,6 @@ class ArbitraryMask:
     def materialize(self) -> jax.Array:
         """Return this explicit mask."""
         return self.values
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Select only batch axes, retaining the time axis."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along one batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another batch position."""
-        return batch.move_axis(self, source, destination)
 
     def pad_time(self, max_steps: int) -> typing.Self:
         return self.__class__._unchecked(

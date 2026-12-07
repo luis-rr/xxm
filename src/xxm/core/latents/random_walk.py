@@ -51,7 +51,7 @@ def _random_walk_transition(innovation: FullGaussian) -> FullLinearGaussian:
     )
 
 
-class GaussianRandomWalk(typing.NamedTuple):
+class GaussianRandomWalk(batch.Batched):
     r"""Gaussian random walk, independently replicated over arbitrary batch `*B`.
 
     `initial` and `innovation` have batch shape `*B` and event dimension `D`.
@@ -97,9 +97,6 @@ class GaussianRandomWalk(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Independent structural batch dimensions `*B`."""
-        if self.initial.batch_shape != self.innovation.batch_shape:
-            raise ValueError('initial and innovation batch shapes must match')
-
         return self.initial.batch_shape
 
     @property
@@ -110,19 +107,8 @@ class GaussianRandomWalk(typing.NamedTuple):
 
         return self.initial.variable_dim
 
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Common parameter dtype."""
-        return jnp.result_type(
-            self.initial.dtype,
-            self.innovation.dtype,
-        )
-
     def transition_dist(self) -> FullLinearGaussian:
         """Construct the additive Gaussian transition distribution."""
-        _ = self.batch_shape
-        _ = self.variable_dim
-
         return _random_walk_transition(self.innovation)
 
     def sample(
@@ -207,26 +193,6 @@ class GaussianRandomWalk(typing.NamedTuple):
             initial=self.initial.shift_variables(offset),
         )
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at axis."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
     def compute_potential(
         self,
         ls: LengthsSpec,
@@ -253,7 +219,7 @@ class GaussianRandomWalk(typing.NamedTuple):
         )
 
 
-class GatedGaussianRandomWalk(typing.NamedTuple):
+class GatedGaussianRandomWalk(batch.Batched):
     r"""Gate-controlled Gaussian random walks with structural batch `*B`.
 
     The gated process has `K` intrinsic gates. Each parameter Gaussian has
@@ -322,23 +288,11 @@ class GatedGaussianRandomWalk(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Independent structural batch dimensions `*B`, excluding gates."""
-        shape = self.initial.batch_shape
-
-        batch.require_same_shape(
-            shape,
-            self.active_innovation.batch_shape,
-            self.inactive_innovation.batch_shape,
-        )
-
-        if not shape:
-            raise ValueError('gated random walk parameters require a gate dimension')
-
-        return shape[:-1]
+        return self.initial.batch_shape[:-1]
 
     @property
     def num_gates(self) -> int:
         """Number `K` of intrinsic gates."""
-        _ = self.batch_shape
 
         num_gates = self.initial.batch_shape[-1]
 
@@ -362,27 +316,12 @@ class GatedGaussianRandomWalk(typing.NamedTuple):
 
         return variable_dim
 
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Common parameter dtype."""
-        return jnp.result_type(
-            self.initial.dtype,
-            self.active_innovation.dtype,
-            self.inactive_innovation.dtype,
-        )
-
     def active_transition_dist(self) -> FullLinearGaussian:
         """Construct active transition distributions with batch `(*B, K)`."""
-        _ = self.batch_shape
-        _ = self.variable_dim
-
         return _random_walk_transition(self.active_innovation)
 
     def inactive_transition_dist(self) -> FullLinearGaussian:
         """Construct inactive transition distributions with batch `(*B, K)`."""
-        _ = self.batch_shape
-        _ = self.variable_dim
-
         return _random_walk_transition(self.inactive_innovation)
 
     def sample(
@@ -479,40 +418,6 @@ class GatedGaussianRandomWalk(typing.NamedTuple):
         return self._replace(
             initial=self.initial.shift_variables(offset),
         )
-
-    def select(
-        self,
-        index,
-    ) -> typing.Self:
-        """Index only structural batch dimensions, preserving gates."""
-        return batch.select(self, index)
-
-    def broadcast(
-        self,
-        shape,
-        axis: int = 0,
-    ) -> typing.Self:
-        """Insert replicated structural batch dimensions before gates."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(
-        self,
-        axis=None,
-    ) -> typing.Self:
-        """Remove singleton structural batch dimensions, preserving gates."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(
-        self,
-        permutation,
-        axis: int = 0,
-    ) -> typing.Self:
-        """Reorder entries along a structural batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one structural batch axis, preserving the final gate axis."""
-        return batch.move_axis(self, source, destination)
 
     def permute_gates(
         self,

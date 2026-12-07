@@ -227,7 +227,9 @@ def test_gaussian_potential_from_moments_batched():
     jitted = jax.jit(GaussianPotential.from_moments)(
         FullGaussian.from_moments(means, covariances)
     )
-    for eager_field, jitted_field in zip(result, jitted, strict=True):
+    for eager_field, jitted_field in zip(
+        jax.tree.leaves(result), jax.tree.leaves(jitted), strict=True
+    ):
         np.testing.assert_allclose(jitted_field, eager_field)
 
 
@@ -290,5 +292,7 @@ def test_gaussian_pair_potential_from_linear_conditional_batched():
     jitted = jax.jit(GaussianPairPotential.from_linear_conditional)(
         FullLinearGaussian.from_components(matrices, biases, covariances)
     )
-    for eager_field, jitted_field in zip(result, jitted, strict=True):
+    for eager_field, jitted_field in zip(
+        jax.tree.leaves(result), jax.tree.leaves(jitted), strict=True
+    ):
         np.testing.assert_allclose(jitted_field, eager_field, atol=ATOL, rtol=RTOL)

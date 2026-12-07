@@ -14,7 +14,7 @@ from xxm.core.lengths import Lengths
 from xxm.core.potentials.discrete import DiscreteChainPotentials, DiscretePotential
 
 
-class DiscreteChain(typing.NamedTuple):
+class DiscreteChain(batch.Batched):
     r"""Finite-state chain with local state potentials.
 
     The unnormalized joint distribution is
@@ -162,26 +162,6 @@ class DiscreteChain(typing.NamedTuple):
             chain,
             batch_shape=self.batch_shape,
         )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     def add_local_potential(
         self,

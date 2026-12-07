@@ -20,19 +20,11 @@ from xxm.core import batch
 from xxm.core.affine import Affine
 
 
-class Noise(typing.Protocol):
+class Noise(batch.Batchable, typing.Protocol):
     """Zero-mean noise distribution with leading batch dimensions."""
 
     @property
-    def batch_shape(self) -> tuple[int, ...]: ...
-
-    @property
     def variable_dim(self) -> int: ...
-
-    @property
-    def dtype(self) -> jnp.dtype: ...
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self: ...
 
     def log_prob(
         self,
@@ -58,7 +50,7 @@ class Noise(typing.Protocol):
 NoiseT = typing.TypeVar('NoiseT', bound=Noise)
 
 
-class LocDist(typing.NamedTuple, typing.Generic[NoiseT]):
+class LocDist(batch.Batched, typing.Generic[NoiseT]):
     r"""Location distribution $u = \mu + \epsilon$ with zero-mean noise $\epsilon$.
 
     Leading dimensions are batch dimensions, shared by `loc` and `noise`.
@@ -70,43 +62,12 @@ class LocDist(typing.NamedTuple, typing.Generic[NoiseT]):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape."""
-        loc_shape = self.loc.shape[:-1]
-        batch.require_same_shape(loc_shape, self.noise.batch_shape)
-        return loc_shape
+        return self.loc.shape[:-1]
 
     @property
     def variable_dim(self) -> int:
         """Dimension of the variable."""
         return self.loc.shape[-1]
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return jnp.result_type(self.loc, self.noise.dtype)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(loc=self.loc.astype(dtype), noise=self.noise.astype(dtype))
 
     def residual(
         self,
@@ -181,7 +142,7 @@ class LocDist(typing.NamedTuple, typing.Generic[NoiseT]):
         )
 
 
-class AffineDist(typing.NamedTuple, typing.Generic[NoiseT]):
+class AffineDist(batch.Batched, typing.Generic[NoiseT]):
     r"""Affine conditional $v = Wu + b + \epsilon$ with zero-mean noise $\epsilon$.
 
     `affine` encodes $(W, b)$. Tensor-shaped inputs resolve as tensor
@@ -195,9 +156,7 @@ class AffineDist(typing.NamedTuple, typing.Generic[NoiseT]):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape."""
-        affine_shape = self.affine.batch_shape
-        batch.require_same_shape(self.noise.batch_shape, affine_shape)
-        return affine_shape
+        return self.affine.batch_shape
 
     @property
     def input_shape(self) -> tuple[int, ...]:
@@ -218,38 +177,6 @@ class AffineDist(typing.NamedTuple, typing.Generic[NoiseT]):
     def output_dim(self) -> int:
         """Output dimension."""
         return self.affine.output_dim
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return jnp.result_type(self.affine.dtype, self.noise.dtype)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(
-            affine=self.affine.astype(dtype),
-            noise=self.noise.astype(dtype),
-        )
 
     def reshape_input(self, input_shape: tuple[int, ...]) -> typing.Self:
         """Return same model with input shape reshaped."""

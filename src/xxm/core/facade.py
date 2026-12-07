@@ -10,7 +10,7 @@ from collections.abc import Mapping
 import jax
 import jax.numpy as jnp
 
-from xxm.core import batch, display
+from xxm.core import display
 from xxm.core.affine import Affine
 from xxm.core.batch import Batchable
 from xxm.core.data import (
@@ -221,8 +221,7 @@ class Inferred(typing.Generic[Facade_co, Posterior_co]):
     def _session(self, session: int | None = None) -> tuple[Posterior_co, Dataset]:
         dataset = self.data.get(session)
         index = 0 if session is None else session
-        posterior = batch.select(
-            self.posterior,
+        posterior = self.posterior.select(
             self.data.partition.get_slice(index),
         )
         return posterior, dataset

@@ -37,7 +37,7 @@ def selector_from_channels(
     return jnp.eye(input_dim, dtype=dtype)[jnp.asarray(tuple(channels), dtype=int)]
 
 
-class WeightedObservations(typing.NamedTuple):
+class WeightedObservations(batch.Batched):
     """
     Observation sequences with one aligned weight per timestep.
 
@@ -52,12 +52,7 @@ class WeightedObservations(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape."""
-        values_shape = self.values.shape[:-2]
-        weights_shape = self.weights.shape[:-1]
-
-        batch.require_same_shape(values_shape, weights_shape)
-
-        return values_shape
+        return self.values.shape[:-2]
 
     @property
     def max_steps(self) -> int:
@@ -141,44 +136,6 @@ class WeightedObservations(typing.NamedTuple):
             'unpack_sequence requires scalar or singleton-batched observations'
         )
 
-    def select(
-        self,
-        index,
-    ) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(
-        self,
-        shape,
-        axis: int = 0,
-    ) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(
-        self,
-        axis=None,
-    ) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(
-        self,
-        permutation,
-        axis: int = 0,
-    ) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(
-        self,
-        source: int,
-        destination: int,
-    ) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
     def astype(
         self,
         dtype: jax.typing.DTypeLike,
@@ -223,7 +180,7 @@ class WeightedObservations(typing.NamedTuple):
 
 @jax.tree_util.register_pytree_node_class
 @dataclasses.dataclass(frozen=True, eq=False, init=False)
-class Sequences:
+class Sequences(batch.Batched, register=False):
     """Temporal values `(*B, T, *E)` with contiguous valid prefixes.
 
     Every batch item is one sequence. `lengths` stores valid-prefix lengths;
@@ -418,26 +375,6 @@ class Sequences:
             ),
         )
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Select only batch axes, retaining time and event axes."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along one batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another batch position."""
-        return batch.move_axis(self, source, destination)
-
     def get(
         self,
         index: batch.SelT | None = None,
@@ -445,7 +382,7 @@ class Sequences:
         squeeze: bool = True,
     ) -> jax.Array:
         """Retrieve one unpadded item."""
-        selected = batch.get(self, index)
+        selected = self.item(index)
 
         result = selected.values[: int(selected.lengths.values)]
 
@@ -479,7 +416,7 @@ class Sequences:
 
 @jax.tree_util.register_pytree_node_class
 @dataclasses.dataclass(frozen=True, eq=False)
-class Dataset:
+class Dataset(batch.Batched, register=False):
     """Known observations, inputs, and whole-timestep visibility for trajectories.
 
     Both temporal components share batch shape `*B`, padded time size `T`, and
@@ -752,26 +689,6 @@ class Dataset:
             inputs,
             ArbitraryMask._unchecked(jnp.stack(visibility, axis=axis)),
         )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Select only trajectory batch dimensions."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along one batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another batch position."""
-        return batch.move_axis(self, source, destination)
 
     def transition_inputs(self) -> jax.Array:
         """Inputs for `x[t-1] -> x[t]`; input zero is unused."""

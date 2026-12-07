@@ -26,7 +26,7 @@ class Sample(typing.NamedTuple):
 
 
 class Model(
-    typing.NamedTuple,
+    batch.Batched,
     typing.Generic[ConditionalDistT],
 ):
     """HMM whose state selects an autoregressive conditional distribution."""
@@ -37,49 +37,7 @@ class Model(
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        batch.require_same_shape(
-            self.initial.batch_shape,
-            self.transitions.batch_shape,
-            self.emissions.batch_shape,
-        )
-        if self.initial.num_states != self.transitions.num_states or any(
-            emission.num_states != self.initial.num_states
-            for emission in self.emissions.emissions
-        ):
-            raise ValueError('AR-HMM components must share their number of states')
-        _ = self.num_lags
         return self.initial.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(
-        self,
-        permutation,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.permute(
-            self,
-            permutation,
-            axis=axis,
-        )
-
-    def move_axis(
-        self,
-        source: int,
-        destination: int,
-    ) -> typing.Self:
-        return batch.move_axis(
-            self,
-            source,
-            destination,
-        )
 
     @property
     def num_states(self) -> int:

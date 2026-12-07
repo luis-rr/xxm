@@ -9,7 +9,7 @@ import jax.numpy as jnp
 from xxm.core import batch
 
 
-class Affine(typing.NamedTuple):
+class Affine(batch.Batched):
     r"""Linear-affine map.
 
     $$f(u) = Wu + b.$$
@@ -25,33 +25,11 @@ class Affine(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape shared by coefficients and bias."""
-        if self.bias.ndim < 1:
-            raise ValueError('bias must have shape (..., O)')
-
-        if self.coefficients.ndim <= self.bias.ndim:
-            raise ValueError(
-                'coefficients must have shape (..., O, I1, I2, ...) '
-                'with at least one input dimension.'
-                f' Got {self.coefficients.shape} and {self.bias.shape}'
-            )
-
-        if self.coefficients.shape[: self.bias.ndim] != self.bias.shape:
-            raise ValueError(
-                'coefficients and bias must have shapes '
-                '(..., O, I1, I2, ...) and (..., O) '
-                f'with matching batch and output dimensions. Got {self.coefficients.shape} and {self.bias.shape}'
-            )
-
         return self.bias.shape[:-1]
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     @property
     def input_shape(self) -> tuple[int, ...]:  # (I1, I2, ...)
         """Shape of input to the affine map."""
-        _ = self.batch_shape
         return self.coefficients.shape[self.bias.ndim :]
 
     @property
@@ -77,11 +55,6 @@ class Affine(typing.NamedTuple):
     def output_dim(self) -> int:
         """Output dimension."""
         return self.bias.shape[-1]
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type of the affine map."""
-        return jnp.result_type(self.coefficients, self.bias)
 
     @property
     def coefficients_flat(self) -> jax.Array:
@@ -182,17 +155,6 @@ class Affine(typing.NamedTuple):
             + bias
         )
 
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(
-            coefficients=self.coefficients.astype(dtype),
-            bias=self.bias.astype(dtype),
-        )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
     def compose(
         self,
         inner: typing.Self,
@@ -278,18 +240,6 @@ class Affine(typing.NamedTuple):
             coefficients=coefficients,
             bias=bias,
         )
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
 
     @classmethod
     def build_reorientation(

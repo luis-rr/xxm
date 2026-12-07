@@ -21,7 +21,7 @@ class Sample(typing.NamedTuple):
     observations: Sequences
 
 
-class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
+class Model(batch.Batched, typing.Generic[EmissionsT]):
     r"""Linear Dynamical System model.
 
     $$x_0 \sim p(x_0), \qquad
@@ -40,38 +40,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Common structural batch of all top-level components."""
-        batch_shape = self.initial.batch_shape
-        batch.require_same_shape(
-            batch_shape,
-            self.dynamics.batch_shape,
-            self.emissions.batch_shape,
-        )
-        if self.initial.dist.variable_dim != self.dynamics.latent_dim or any(
-            emission.latent_dim != self.dynamics.latent_dim
-            for emission in self.emissions.emissions
-        ):
-            raise ValueError('LDS components must share their latent dimension')
-        return batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Select independent models along their batch dimensions."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated model batch dimensions."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton model batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder independent models along one batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one model batch axis to another batch position."""
-        return batch.move_axis(self, source, destination)
+        return self.initial.batch_shape
 
     def sample(
         self,

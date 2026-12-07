@@ -14,7 +14,7 @@ from xxm.core.dists.temporal import Temporal
 from xxm.core.lengths import Lengths
 
 
-class FullGaussianNoise(typing.NamedTuple):
+class FullGaussianNoise(batch.Batched):
     r"""Zero-mean Gaussian noise.
 
     $$\epsilon \sim \mathcal{N}(0, \Sigma).$$
@@ -33,35 +33,6 @@ class FullGaussianNoise(typing.NamedTuple):
     def variable_dim(self) -> int:
         """Dimension of the noise variable."""
         return self.covariance.shape[-1]
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return self.covariance.dtype
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(covariance=self.covariance.astype(dtype))
 
     @classmethod
     def identity(
@@ -563,7 +534,7 @@ class FullLinearGaussian(AffineDist[FullGaussianNoise]):
         )
 
 
-class DiagonalGaussianNoise(typing.NamedTuple):
+class DiagonalGaussianNoise(batch.Batched):
     r"""Zero-mean Gaussian noise with independent coordinates.
 
     $$\epsilon \sim \mathcal{N}(0, \operatorname{diag}(v)).$$
@@ -582,35 +553,6 @@ class DiagonalGaussianNoise(typing.NamedTuple):
     def variable_dim(self) -> int:
         """Dimension of the noise variable."""
         return self.variances.shape[-1]
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return self.variances.dtype
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(variances=self.variances.astype(dtype))
 
     def permute_variables(self, permutation: jax.Array) -> typing.Self:
         """Reorder variable dimensions globally or independently by batch."""
@@ -795,7 +737,7 @@ LinearGaussian = FullLinearGaussian | DiagonalLinearGaussian
 """A linear-Gaussian conditional with full or diagonal noise covariance."""
 
 
-class PairedGaussian(typing.NamedTuple):
+class PairedGaussian(batch.Batched):
     r"""Joint Gaussian distribution over pair of random variables.
 
     `left` and `right` are marginal distributions. `cross_covariance` is
@@ -810,18 +752,7 @@ class PairedGaussian(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape."""
-        left_shape = self.left.batch_shape
-        right_shape = self.right.batch_shape
-        cross_shape = self.cross_covariance.shape[:-2]
-
-        batch.require_same_shape(left_shape, right_shape)
-        batch.require_same_shape(left_shape, cross_shape)
-        assert self.cross_covariance.shape[-2:] == (
-            self.right_dim,
-            self.left_dim,
-        )
-
-        return left_shape
+        return self.left.batch_shape
 
     @property
     def left_dim(self) -> int:
@@ -837,15 +768,6 @@ class PairedGaussian(typing.NamedTuple):
     def variable_dim(self) -> int:
         """Total dimension of concatenated pair."""
         return self.left_dim + self.right_dim
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Common dtype implied by both marginals and the cross-covariance."""
-        return jnp.result_type(
-            self.left.dtype,
-            self.right.dtype,
-            self.cross_covariance,
-        )
 
     @property
     def mean(self) -> jax.Array:
@@ -864,34 +786,6 @@ class PairedGaussian(typing.NamedTuple):
         )
 
         return jnp.concatenate([top, bottom], axis=-2)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(
-            left=self.left.astype(dtype),
-            right=self.right.astype(dtype),
-            cross_covariance=self.cross_covariance.astype(dtype),
-        )
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
 
 class TemporalGaussian(Temporal[Gaussian]):
@@ -1021,7 +915,7 @@ def _conditional_log_det(
     )
 
 
-class GaussianChainMarginals(typing.NamedTuple):
+class GaussianChainMarginals(batch.Batched):
     r"""
     Marginal moments of the normalized Gaussian chain distribution.
 
@@ -1139,26 +1033,6 @@ class GaussianChainMarginals(typing.NamedTuple):
             covariances=covariances,
             cross_covariances=cross_covariances,
         )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     def raw_second_moments(self) -> jax.Array:
         r"""Return raw second moments $\mathbb{E}_q[x_t x_t^\top]$."""
@@ -1302,7 +1176,7 @@ class GaussianChainMarginals(typing.NamedTuple):
         )
 
 
-class GaussianMarginals(typing.Protocol):
+class GaussianMarginals(batch.Batchable, typing.Protocol):
     r"""Protocol for continuous Gaussian marginals.
 
     Represents marginal means, covariances, and raw moments across time under
@@ -1324,11 +1198,6 @@ class GaussianMarginals(typing.Protocol):
     @property
     def variable_dim(self) -> int:
         r"""Dimension of the variables $D$."""
-        ...
-
-    @property
-    def batch_shape(self) -> tuple[int, ...]:
-        r"""Shape of independent batch dimensions (*B)."""
         ...
 
     @property

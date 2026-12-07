@@ -19,11 +19,10 @@ from xxm.core.dists.gaussian import (
 from xxm.core.latents.controlled import Controlled
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import gaussian_full as gaussian_full_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.potentials.gaussian import GaussianPairPotential, GaussianPotential
 
 
-class GaussianInitial(typing.NamedTuple):
+class GaussianInitial(batch.Batched):
     r"""Initial distribution $p(x_0)$ for continuous latent state."""
 
     dist: FullGaussian  # structural batch *B
@@ -35,21 +34,6 @@ class GaussianInitial(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         return self.dist.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     def fit_params(
         self,
@@ -105,7 +89,7 @@ class GaussianInitial(typing.NamedTuple):
             noise=initial.noise.with_floor(covariance_floor, reference=reference.noise)
         )
         return self._replace(
-            dist=filter_valid_batches(fitted, self.dist, initial_weights)
+            dist=batch.where_supported(fitted, self.dist, initial_weights)
         )
 
     def sample(self, key: jax.Array) -> jax.Array:
@@ -156,8 +140,6 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
     `dist` is linear in $x_{t-1}$, with coefficients $A$, and takes the
     selected inputs $G u_t$ as covariates, with coefficients $B$.
     """
-
-    __slots__ = ()
 
     @classmethod
     def from_components(
@@ -297,7 +279,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
         )
 
         fitted = CovariateLinear.from_joint(fitted, self.selected_dim)
-        fitted = filter_valid_batches(fitted, self.dist, weights)
+        fitted = batch.where_supported(fitted, self.dist, weights)
 
         return self._replace(dist=fitted)
 
@@ -520,7 +502,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
         )
 
 
-class StateConditionedGaussian(typing.NamedTuple):
+class StateConditionedGaussian(batch.Batched):
     r"""
     Gaussian distribution conditioned on a discrete state.
 
@@ -531,23 +513,7 @@ class StateConditionedGaussian(typing.NamedTuple):
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:
@@ -560,7 +526,7 @@ class StateConditionedGaussian(typing.NamedTuple):
         state: jax.Array,
     ) -> FullGaussian:
         """Gaussian distribution conditional on the given state."""
-        return batch.take_along_last_batch(self.dist, self.dist.batch_shape, state)
+        return self.dist.gather(state)
 
     def compute_potential(self) -> GaussianPotential:
         """Return one Gaussian potential per discrete state."""
@@ -615,7 +581,7 @@ class StateConditionedGaussian(typing.NamedTuple):
         fitted = gaussian_full_fit.from_moment_match(starts, weights=weights)
         fitted = fitted._replace(noise=fitted.noise.with_floor(covariance_floor))
         return self._replace(
-            dist=filter_valid_batches(
+            dist=batch.where_supported(
                 fitted, self.dist, weights, min_expected_count=1.0
             )
         )

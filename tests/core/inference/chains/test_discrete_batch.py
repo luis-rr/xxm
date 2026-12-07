@@ -32,7 +32,14 @@ def test_discrete_batch_matches_enumerated_paths(batch, steps):
         expected_log_potential(chain, posterior) + posterior.entropy(), logz, atol=2e-6
     )
     for index in np.ndindex(batch):
-        initial, transition, local = (np.asarray(x[index]) for x in chain[:3])
+        initial, transition, local = (
+            np.asarray(x[index])
+            for x in (
+                chain.initial_probs,
+                chain.transition_probs,
+                chain.state_log_potentials,
+            )
+        )
         paths = np.array(list(itertools.product(range(3), repeat=steps)))
         scores = np.log(initial[paths[:, 0]]) + local[np.arange(steps), paths].sum(
             axis=-1

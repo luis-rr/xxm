@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import dataclasses
-import functools
 import typing
 
 import jax
@@ -17,13 +16,7 @@ from xxm.core.lengths import LengthsSpec
 from xxm.core.potentials.gaussian import GaussianPotential
 
 
-@functools.partial(
-    jax.tree_util.register_dataclass,
-    data_fields=['coefficients'],
-    meta_fields=['basis'],
-)
-@dataclasses.dataclass(frozen=True)
-class HermiteGaussian:
+class HermiteGaussian(batch.Batched):
     r"""Gaussian distribution over centered temporal Hermite functions.
 
     `coefficients` has batch shape `*B` and event dimension `P * C`,
@@ -141,12 +134,6 @@ class HermiteGaussian:
     def variable_dim(self) -> int:
         """Number `P` of temporal Hermite variables."""
         return self.coefficients.variable_dim // self.num_coefficients
-
-    @property
-    def dtype(
-        self,
-    ) -> jax.typing.DTypeLike:
-        return self.coefficients.dtype
 
     @property
     def num_coefficients(self) -> int:
@@ -388,57 +375,6 @@ class HermiteGaussian:
             raise ValueError('Hermite Gaussians must use the same basis')
 
         return self.coefficients.expected_log_prob(other.coefficients)
-
-    def select(
-        self,
-        index: batch.SelT,
-    ) -> typing.Self:
-        return batch.select(
-            self,
-            index,
-        )
-
-    def broadcast(
-        self,
-        shape,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.broadcast(
-            self,
-            shape,
-            axis=axis,
-        )
-
-    def squeeze(
-        self,
-        axis=None,
-    ) -> typing.Self:
-        return batch.squeeze(
-            self,
-            axis=axis,
-        )
-
-    def permute(
-        self,
-        permutation,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.permute(
-            self,
-            permutation,
-            axis=axis,
-        )
-
-    def move_axis(
-        self,
-        source: int,
-        destination: int,
-    ) -> typing.Self:
-        return batch.move_axis(
-            self,
-            source,
-            destination,
-        )
 
     def compute_potential(self) -> GaussianPotential:
         return GaussianPotential.from_moments(self.coefficients)

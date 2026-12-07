@@ -13,7 +13,7 @@ from xxm.core.dists.gaussian import FullGaussian
 from xxm.core.dists.temporal import Temporal
 
 
-class Poisson(typing.NamedTuple):
+class Poisson(batch.Batched):
     r"""Independent Poisson variables parameterized by log rates.
 
     $$y_i \sim \operatorname{Poisson}(\exp(\eta_i)).$$
@@ -33,21 +33,6 @@ class Poisson(typing.NamedTuple):
     def variable_dim(self) -> int:
         """Number of independent Poisson variables."""
         return self.log_rates.shape[-1]
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> 'Poisson':
-        """Convert to a different data type."""
-        return self._replace(
-            log_rates=self.log_rates.astype(dtype),
-        )
-
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return self.log_rates.dtype
 
     @property
     def rates(self) -> jax.Array:
@@ -104,24 +89,8 @@ class Poisson(typing.NamedTuple):
         """Compute a mixture mean over an explicit, aligned batch axis."""
         return batch.weighted_sum(self.rates, weights, self.batch_shape, axis)
 
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
 
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
-
-class LinearPoisson(typing.NamedTuple):
+class LinearPoisson(batch.Batched):
     r"""
     Linear-Poisson conditional distribution.
 
@@ -158,27 +127,11 @@ class LinearPoisson(typing.NamedTuple):
         """Output dimension."""
         return self.affine.output_dim
 
-    @property
-    def dtype(self) -> jnp.dtype:
-        """Data type."""
-        return jnp.result_type(
-            self.affine.dtype,
-            self.affine.bias.dtype,
-        )
-
     def reshape_input(self, input_shape: tuple[int, ...]) -> typing.Self:
         """Return same model with input shape reshaped."""
         return self._replace(
             affine=self.affine.reshape_input(input_shape),
         )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
-        """Convert to a different data type."""
-        return self._replace(affine=self.affine.astype(dtype))
 
     def log_rates(self, values: jax.Array) -> jax.Array:
         r"""
@@ -257,22 +210,6 @@ class LinearPoisson(typing.NamedTuple):
         return self._replace(
             affine=self.affine.compose(affine),
         )
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
 
 class TemporalPoisson(Temporal[Poisson]):

@@ -30,7 +30,7 @@ from xxm.core.potentials.gaussian import (
 )
 
 
-class GaussianChain(typing.NamedTuple):
+class GaussianChain(batch.Batched):
     r"""Represents a Gaussian chain with block-tridiagonal structure in canonical form.
 
     $$\log f(x)=-\frac12x^\top Jx+h^\top x+c.$$
@@ -103,26 +103,6 @@ class GaussianChain(typing.NamedTuple):
             self,
             batch_shape=self.batch_shape,
         )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     @classmethod
     def from_potentials(

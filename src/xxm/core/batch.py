@@ -1,5 +1,6 @@
 """Structural batch helpers for batch-aligned arrays and PyTrees."""
 
+import dataclasses
 import functools
 import itertools
 import math
@@ -12,22 +13,47 @@ import jax.numpy as jnp
 import numpy as np
 
 ShapeT = tuple[int, ...]
+SelItemT = int | jax.Array | list[int] | slice | EllipsisType
+SelT = SelItemT | tuple[SelItemT, ...]
 
 
 class Batchable(typing.Protocol):
-    """JAX PyTree whose dynamic leaves share a structural batch prefix.
+    """Batch-manipulation API over a structural batch prefix.
 
-    Every dynamic leaf is expected to begin with ``batch_shape``. Intrinsic
-    dimensions follow that prefix. This is a structural protocol only;
-    concrete objects do not need to inherit from it.
+    `Batched` implements it; protocols over batched objects derive from it.
     """
 
     @property
     def batch_shape(self) -> ShapeT: ...
 
+    @property
+    def dtype(self) -> jnp.dtype: ...
+
+    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self: ...
+
+    def select(self, index: SelT) -> typing.Self: ...
+
+    def item(self, index: SelT | None = None) -> typing.Self: ...
+
+    def broadcast(self, shape, axis: int = 0) -> typing.Self: ...
+
+    def squeeze(self, axis=None) -> typing.Self: ...
+
+    def permute(self, permutation, axis: int = 0) -> typing.Self: ...
+
+    def move_axis(self, source: int, destination: int) -> typing.Self: ...
+
+    def reshape(self, batch_shape: ShapeT) -> typing.Self: ...
+
+    def gather(self, indices: jax.Array) -> typing.Self: ...
+
+
+def _is_floating(values) -> bool:
+    return jnp.issubdtype(jnp.result_type(values), jnp.floating)
+
 
 class VariableBatchable(Batchable, typing.Protocol):
-    """Batchable object with a transformable semantic variable dimension."""
+    """Batched object with a transformable semantic variable dimension."""
 
     @property
     def variable_dim(self) -> int:
@@ -48,21 +74,156 @@ class VariableBatchable(Batchable, typing.Protocol):
         """Relabel variable coordinates."""
         ...
 
-    def broadcast(
-        self,
-        shape: tuple[int, ...],
-        axis: int = 0,
-    ) -> typing.Self: ...
+
+@typing.dataclass_transform(frozen_default=True, eq_default=False)
+class Batched:
+    """Immutable PyTree whose dynamic leaves share a structural batch prefix.
+
+    Every dynamic leaf begins with `batch_shape`; intrinsic dimensions follow.
+    Subclasses declare annotated fields and a `batch_shape` property, and
+    become frozen dataclasses registered as PyTrees. Class keywords are
+    forwarded to `dataclasses.dataclass`; classes with their own PyTree
+    registration pass `register=False`.
+    """
+
+    __dataclass_fields__: typing.ClassVar[dict[str, dataclasses.Field[typing.Any]]]
+
+    def __init_subclass__(cls, register: bool = True, **kwargs) -> None:
+        super().__init_subclass__()
+
+        if register:
+            dataclasses.dataclass(frozen=True, eq=False, **kwargs)(cls)
+            jax.tree_util.register_dataclass(cls)
+
+    @property
+    def batch_shape(self) -> ShapeT:
+        """Structural batch shape shared by all dynamic leaves."""
+        raise NotImplementedError
+
+    def _replace(self, **changes) -> typing.Self:
+        """Copy with the given fields replaced."""
+        return dataclasses.replace(self, **changes)
+
+    @property
+    def dtype(self) -> jnp.dtype:
+        """Common data type of the floating-point leaves."""
+        return jnp.result_type(*filter(_is_floating, jax.tree.leaves(self)))
+
+    def astype(self, dtype: jax.typing.DTypeLike) -> typing.Self:
+        """Cast floating-point leaves; integer and boolean leaves are kept."""
+        return jax.tree.map(
+            lambda values: (
+                jnp.asarray(values, dtype=dtype) if _is_floating(values) else values
+            ),
+            self,
+        )
+
+    def select(self, index: SelT) -> typing.Self:
+        """Index only batch dimensions, retaining this object type."""
+        index = selection(index, len(self.batch_shape))
+        return _map_batch_leaves(self, lambda values: values[index])
+
+    def item(self, index: SelT | None = None) -> typing.Self:
+        """Return exactly one batch item, with `batch_shape == ()`.
+
+        An optional selection is applied first; the selected batch must contain
+        exactly one item, regardless of its number of dimensions.
+        """
+        selected = self
+
+        if index is not None:
+            validate_selection(index, self.batch_shape)
+            selected = self.select(index)
+
+        if math.prod(selected.batch_shape) != 1:
+            raise ValueError(
+                'item requires exactly one batch item; '
+                f'got batch_shape {selected.batch_shape}'
+            )
+
+        return selected.squeeze()
+
+    def broadcast(self, shape, axis: int = 0) -> typing.Self:
+        """Insert replicated batch dimensions at `axis`."""
+        shape, axis = insertion(shape, axis, len(self.batch_shape))
+        return _map_batch_leaves(
+            self,
+            lambda values: broadcast_array(values, shape, axis),
+        )
+
+    def squeeze(self, axis=None) -> typing.Self:
+        """Remove singleton batch dimensions."""
+        axes = squeeze_axes(self.batch_shape, axis)
+
+        if not axes:
+            return self
+
+        return _map_batch_leaves(
+            self,
+            lambda values: jnp.squeeze(values, axis=axes),
+        )
+
+    def permute(self, permutation, axis: int = 0) -> typing.Self:
+        """Reorder entries along a batch axis."""
+        axis = axis_index(axis, len(self.batch_shape))
+        permutation = permutation_indices(permutation, self.batch_shape[axis])
+        return _map_batch_leaves(
+            self,
+            lambda values: jnp.take(values, permutation, axis=axis),
+        )
+
+    def move_axis(self, source: int, destination: int) -> typing.Self:
+        """Move one batch axis to another position."""
+        source = axis_index(source, len(self.batch_shape))
+        destination = axis_index(destination, len(self.batch_shape))
+        return _map_batch_leaves(
+            self,
+            lambda values: jnp.moveaxis(values, source, destination),
+        )
+
+    def reshape(self, batch_shape: ShapeT) -> typing.Self:
+        """Reshape batch dimensions, preserving their total size.
+
+        One size may be `-1` and is inferred, as in NumPy.
+        """
+        ndim = len(self.batch_shape)
+        return _map_batch_leaves(
+            self,
+            lambda values: values.reshape(tuple(batch_shape) + values.shape[ndim:]),
+        )
+
+    def gather(self, indices: jax.Array) -> typing.Self:
+        """Pick one entry of the last batch axis per index.
+
+        For batch shape `(*P, K)` and integer `indices` of shape `(*P, *Q)` with
+        values in `[0, K)`, the result has batch shape `(*P, *Q)`.
+        """
+        if not self.batch_shape:
+            raise ValueError('gather requires at least one batch axis')
+
+        prefix = self.batch_shape[:-1]
+        query_shape = split_prefix(indices.shape, prefix, name='indices shape')
+        selected_axis = len(prefix) + len(query_shape)
+
+        def take(values: jax.Array) -> jax.Array:
+            intrinsic_shape = values.shape[len(self.batch_shape) :]
+            expanded = broadcast_array(values, query_shape, axis=len(prefix))
+            aligned = jnp.broadcast_to(
+                indices.reshape(indices.shape + (1,) * (1 + len(intrinsic_shape))),
+                indices.shape + (1,) + intrinsic_shape,
+            )
+            return jnp.squeeze(
+                jnp.take_along_axis(expanded, aligned, axis=selected_axis),
+                axis=selected_axis,
+            )
+
+        return _map_batch_leaves(self, take)
 
 
 _BatchableT = typing.TypeVar('_BatchableT', bound=Batchable)
 _LeftT = typing.TypeVar('_LeftT', bound=Batchable)
 _RightT = typing.TypeVar('_RightT', bound=Batchable)
 _TreeT = typing.TypeVar('_TreeT')
-
-
-SelItemT = int | jax.Array | list[int] | slice | EllipsisType
-SelT = SelItemT | tuple[SelItemT, ...]
 
 
 def split_prefix(shape: ShapeT, prefix: ShapeT, *, name: str = 'shape') -> ShapeT:
@@ -112,108 +273,15 @@ def _map_batch_leaves(
     )
 
 
-def select(batchable: _BatchableT, index: SelT) -> _BatchableT:
-    """Index the structural batch prefix of a batchable PyTree."""
-    index = selection(index, len(batchable.batch_shape))
-    return _map_batch_leaves(batchable, lambda values: values[index])
-
-
-def get(batchable: _BatchableT, index: SelT | None = None) -> _BatchableT:
-    """Return exactly one batch item, preserving its type.
-
-    An optional selection is applied first. The resulting batch must
-    contain exactly one item, regardless of its number of dimensions.
-
-    The returned object always has batch_shape == ().
-    """
-    if index is not None:
-        validate_selection(index, batchable.batch_shape)
-        batchable = select(batchable, index)
-
-    if math.prod(batchable.batch_shape) != 1:
-        raise ValueError(
-            'get requires exactly one batch item; '
-            f'got batch_shape {batchable.batch_shape}'
-        )
-
-    return squeeze(batchable)
-
-
 def concatenate(
     batchables: typing.Sequence[_BatchableT],
     axis: int = 0,
 ) -> _BatchableT:
-    """Concatenate an existing batch axis without padding intrinsic axes."""
-    if not batchables:
-        raise ValueError('batchables must contain at least one item')
-    first = batchables[0]
-    shape = first.batch_shape
-    axis = axis_index(axis, len(shape))
-    leaves, structure = jax.tree_util.tree_flatten(first)
-    for item in batchables:
-        if type(item) is not type(first):
-            raise ValueError('batchables must have the same concrete type')
-        other_shape = item.batch_shape
-        if len(other_shape) != len(shape) or any(
-            size != other_shape[i] for i, size in enumerate(shape) if i != axis
-        ):
-            raise ValueError('non-concatenated batch dimensions must match')
-        other_leaves, other_structure = jax.tree_util.tree_flatten(item)
-        if other_structure != structure:
-            raise ValueError('batchables must have matching PyTree structure')
-        for left, right in zip(leaves, other_leaves, strict=True):
-            intrinsic = split_prefix(left.shape, shape, name='PyTree leaf shape')
-            other_intrinsic = split_prefix(
-                right.shape, other_shape, name='PyTree leaf shape'
-            )
-            if intrinsic != other_intrinsic:
-                raise ValueError('batchables must have matching intrinsic shapes')
+    """Concatenate along an existing batch axis."""
+    axis = axis_index(axis, len(batchables[0].batch_shape))
     return typing.cast(
         _BatchableT,
         jax.tree.map(lambda *values: jnp.concatenate(values, axis=axis), *batchables),
-    )
-
-
-def broadcast(batchable: _BatchableT, shape, axis: int) -> _BatchableT:
-    """Insert replicated dimensions into a batchable PyTree."""
-    shape, axis = insertion(shape, axis, len(batchable.batch_shape))
-    return _map_batch_leaves(
-        batchable,
-        lambda values: broadcast_array(values, shape, axis),
-    )
-
-
-def squeeze(batchable: _BatchableT, axis=None) -> _BatchableT:
-    """Remove singleton dimensions from a batchable PyTree."""
-    axes = squeeze_axes(batchable.batch_shape, axis)
-    if not axes:
-        return batchable
-    return _map_batch_leaves(
-        batchable,
-        lambda values: jnp.squeeze(values, axis=axes),
-    )
-
-
-def permute(batchable: _BatchableT, permutation, axis: int) -> _BatchableT:
-    """Reorder entries along one structural batch axis."""
-    axis = axis_index(axis, len(batchable.batch_shape))
-    permutation = permutation_indices(
-        permutation,
-        batchable.batch_shape[axis],
-    )
-    return _map_batch_leaves(
-        batchable,
-        lambda values: jnp.take(values, permutation, axis=axis),
-    )
-
-
-def move_axis(batchable: _BatchableT, source: int, destination: int) -> _BatchableT:
-    """Move one axis within a structural batch prefix."""
-    source = axis_index(source, len(batchable.batch_shape))
-    destination = axis_index(destination, len(batchable.batch_shape))
-    return _map_batch_leaves(
-        batchable,
-        lambda values: jnp.moveaxis(values, source, destination),
     )
 
 
@@ -228,9 +296,9 @@ def cartesian_broadcast(left: _LeftT, right: _RightT) -> tuple[_LeftT, _RightT]:
     right_shape = right.batch_shape
 
     if right_shape:
-        left = broadcast(left, right_shape, axis=len(left_shape))
+        left = left.broadcast(right_shape, axis=len(left_shape))
     if left_shape:
-        right = broadcast(right, left_shape, axis=0)
+        right = right.broadcast(left_shape, axis=0)
 
     return left, right
 
@@ -283,42 +351,6 @@ def pool_samples(tree: _TreeT, batch_shape: ShapeT, sample_shape: ShapeT) -> _Tr
     return typing.cast(_TreeT, jax.tree.map(pool, tree))
 
 
-def take_along_last_batch(
-    tree: _TreeT,
-    batch_shape: ShapeT,
-    indices: jax.Array,
-) -> _TreeT:
-    """Select the final batch axis independently for aligned `(*B, *Q)` indices."""
-    if not batch_shape:
-        raise ValueError('take_along_last_batch requires at least one batch axis')
-
-    prefix = batch_shape[:-1]
-    query_shape = split_prefix(indices.shape, prefix, name='indices shape')
-    if not jnp.issubdtype(indices.dtype, jnp.integer):
-        raise ValueError('indices must have an integer dtype')
-
-    selected_axis = len(prefix) + len(query_shape)
-
-    def take(values: jax.Array) -> jax.Array:
-        intrinsic_shape = split_prefix(
-            values.shape,
-            batch_shape,
-            name='PyTree leaf shape',
-        )
-        expanded = broadcast_array(values, query_shape, axis=len(prefix))
-        gather = indices.reshape(indices.shape + (1,) + (1,) * len(intrinsic_shape))
-        gather = jnp.broadcast_to(
-            gather,
-            indices.shape + (1,) + intrinsic_shape,
-        )
-        return jnp.squeeze(
-            jnp.take_along_axis(expanded, gather, axis=selected_axis),
-            axis=selected_axis,
-        )
-
-    return typing.cast(_TreeT, jax.tree.map(take, tree))
-
-
 def axis_index(axis: int, ndim: int) -> int:
     """Normalize an axis within the batch prefix, rejecting intrinsic axes."""
     axis = operator.index(axis)
@@ -335,9 +367,6 @@ def selection(index: SelT, ndim: int) -> tuple:
     """
     index = index if isinstance(index, tuple) else (index,)
     ellipses = sum(item is Ellipsis for item in index)
-    if ellipses > 1:
-        raise IndexError('only one ellipsis is allowed')
-
     consumed = len(index) - ellipses
     if consumed > ndim:
         raise IndexError('select may only index batch dimensions')
@@ -388,8 +417,6 @@ def insertion(shape, axis: int, ndim: int) -> tuple[ShapeT, int]:
     """Normalize inserted batch sizes and their position."""
     shape = (shape,) if isinstance(shape, int) else tuple(shape)
     shape = tuple(operator.index(size) for size in shape)
-    if any(size < 0 for size in shape):
-        raise ValueError('batch sizes must be nonnegative')
     return shape, axis_index(axis, ndim + 1)
 
 
@@ -436,21 +463,13 @@ def squeeze_axes(shape: ShapeT, axis) -> tuple[int, ...]:
         return tuple(i for i, size in enumerate(shape) if size == 1)
 
     axes = axis if isinstance(axis, tuple) else (axis,)
-    axes = tuple(axis_index(i, len(shape)) for i in axes)
-    if len(set(axes)) != len(axes) or any(shape[i] != 1 for i in axes):
-        raise ValueError('squeeze requires distinct singleton batch axes')
-    return axes
+    return tuple(axis_index(i, len(shape)) for i in axes)
 
 
 def pad_axis(values: jax.Array, size: int, *, axis: int) -> jax.Array:
     """Right-pad one axis with zeros to the requested size."""
-    current = values.shape[axis]
-
-    if size < current:
-        raise ValueError(f'cannot pad axis of size {current} to {size}')
-
     padding = [(0, 0)] * values.ndim
-    padding[axis] = (0, size - current)
+    padding[axis] = (0, size - values.shape[axis])
 
     return jnp.pad(values, tuple(padding))
 
@@ -541,6 +560,33 @@ def where(
         _BatchableT,
         jax.tree.map(select, true, false),
     )
+
+
+def where_supported(
+    fitted: _BatchableT,
+    current: _BatchableT,
+    weights: jax.Array,
+    *,
+    min_expected_count: float | None = None,
+) -> _BatchableT:
+    """Take `fitted` where the total weight suffices, `current` elsewhere.
+
+    Weights have shape `(*B, S)`, where `*B` is the batch shape of `fitted`
+    and `current`. By default, only strictly positive total weights are valid. An explicit
+    minimum uses an inclusive comparison, for minimum-occupancy policies.
+    """
+    expected_counts = jnp.sum(
+        weights,
+        axis=-1,
+    )
+
+    valid = (
+        expected_counts > 0
+        if min_expected_count is None
+        else expected_counts >= min_expected_count
+    )
+
+    return where(valid, fitted, current)
 
 
 @jax.tree_util.register_static

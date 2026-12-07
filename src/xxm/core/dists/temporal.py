@@ -10,11 +10,8 @@ from xxm.core.data import Sequences
 from xxm.core.lengths import Lengths
 
 
-class MomentDist(typing.Protocol):
+class MomentDist(batch.Batchable, typing.Protocol):
     """A batched distribution that can carry a time axis."""
-
-    @property
-    def batch_shape(self) -> tuple[int, ...]: ...
 
     @property
     def variable_dim(self) -> int: ...
@@ -25,13 +22,11 @@ class MomentDist(typing.Protocol):
     @property
     def variance(self) -> jax.Array: ...
 
-    def select(self, index: batch.SelT) -> typing.Self: ...
-
 
 DistT = typing.TypeVar('DistT', bound=MomentDist)
 
 
-class Temporal(typing.NamedTuple, typing.Generic[DistT]):
+class Temporal(batch.Batched, typing.Generic[DistT]):
     """Time-indexed distributions with contiguous valid prefixes.
 
     dist batch:       (*B, T, *C)
@@ -96,30 +91,6 @@ class Temporal(typing.NamedTuple, typing.Generic[DistT]):
         """Marginal standard deviations, with padded timesteps cleared."""
         return self.sequences(jnp.sqrt(self.dist.variance))
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Select only structural batch dimensions."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton structural batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along one structural batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(
-        self,
-        source: int,
-        destination: int,
-    ) -> typing.Self:
-        """Move an axis within the structural batch prefix."""
-        return batch.move_axis(self, source, destination)
-
     def select_time(
         self,
         *,
@@ -143,7 +114,3 @@ class Temporal(typing.NamedTuple, typing.Generic[DistT]):
             dist=self.dist.select(index),
             lengths=new_lengths,
         )
-
-    def get(self, index: batch.SelT | None = None) -> typing.Self:
-        """Retrieve exactly one unbatched item."""
-        return batch.get(self, index)

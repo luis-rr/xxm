@@ -12,7 +12,6 @@ from xxm.core.dists.gaussian import Gaussian
 from xxm.core.dists.poisson import Poisson
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import poisson as poisson_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.optim.gaussian import (
     CovarianceType,
     gaussian_fit_for,
@@ -70,27 +69,14 @@ def _prepare_weighted_samples(
     )
 
 
-class Emissions(typing.Protocol):
+class Emissions(batch.Batchable, typing.Protocol):
     """Protocol for memoryless emissions conditional on discrete latent states."""
-
-    @property
-    def batch_shape(self) -> tuple[int, ...]: ...
 
     @property
     def num_states(self) -> int: ...
 
     @property
     def observation_dim(self) -> int: ...
-
-    def select(self, index: batch.SelT) -> typing.Self: ...
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self: ...
-
-    def squeeze(self, axis=None) -> typing.Self: ...
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self: ...
-
-    def move_axis(self, source: int, destination: int) -> typing.Self: ...
 
     def log_likelihoods(
         self,
@@ -149,7 +135,7 @@ def _empty_groups(
     return counts <= 0
 
 
-class GaussianEmissions(typing.NamedTuple):
+class GaussianEmissions(batch.Batched):
     r"""State-dependent Gaussian emissions.
 
     $$y_t|z_t=k \sim \mathcal{N}(\mu_k, \Sigma_k).$$
@@ -162,23 +148,7 @@ class GaussianEmissions(typing.NamedTuple):
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:
@@ -242,7 +212,7 @@ class GaussianEmissions(typing.NamedTuple):
                 weights,
                 covariance_floor=covariance_floor,
             )
-            return filter_valid_batches(
+            return batch.where_supported(
                 fitted, current_i, weights, min_expected_count=1.0
             )
 
@@ -265,11 +235,7 @@ class GaussianEmissions(typing.NamedTuple):
 
     def sample(self, key: jax.Array, states: Sequences) -> Sequences:
         """Sample observations conditional on discrete state indices."""
-        samples = batch.take_along_last_batch(
-            self.dist,
-            self.dist.batch_shape,
-            states.values,
-        ).sample(key)
+        samples = self.dist.gather(states.values).sample(key)
 
         return Sequences.from_padded(samples, states.lengths)
 
@@ -308,14 +274,10 @@ class GaussianEmissions(typing.NamedTuple):
 
         empty = _empty_groups(observations, assignments, sample_weights, num_states)
 
-        def fill_empty(pooled_leaf: jax.Array, grouped_leaf: jax.Array) -> jax.Array:
-            mask = empty.reshape(empty.shape + (1,) * pooled_leaf.ndim)
-            return jnp.where(mask, pooled_leaf[None], grouped_leaf)
-
-        return cls(jax.tree.map(fill_empty, pooled, gaussian))
+        return cls(batch.where(empty, pooled.broadcast((num_states,)), gaussian))
 
 
-class PoissonEmissions(typing.NamedTuple):
+class PoissonEmissions(batch.Batched):
     r"""State-dependent Poisson emissions parameterized by log rates.
 
     $$y_t\mid z_t=k \sim \operatorname{Poisson}(\lambda_k).$$
@@ -327,23 +289,7 @@ class PoissonEmissions(typing.NamedTuple):
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     @property
     def num_states(self) -> int:
@@ -393,7 +339,7 @@ class PoissonEmissions(typing.NamedTuple):
             fitted = poisson_fit.from_samples_weighted(
                 values=observations_i, weights=weights
             )
-            return filter_valid_batches(
+            return batch.where_supported(
                 fitted, current_i, weights, min_expected_count=1.0
             )
 
@@ -446,15 +392,7 @@ class PoissonEmissions(typing.NamedTuple):
 
         empty = _empty_groups(observations, assignments, sample_weights, num_states)
 
-        return cls(
-            poisson._replace(
-                log_rates=jnp.where(
-                    empty[:, None],
-                    pooled.log_rates[None, :],
-                    poisson.log_rates,
-                )
-            )
-        )
+        return cls(batch.where(empty, pooled.broadcast((num_states,)), poisson))
 
     def sample(
         self,
@@ -462,10 +400,6 @@ class PoissonEmissions(typing.NamedTuple):
         states: Sequences,
     ) -> Sequences:
         """Sample observations conditional on discrete state indices."""
-        samples = batch.take_along_last_batch(
-            self.dist,
-            self.dist.batch_shape,
-            states.values,
-        ).sample(key)
+        samples = self.dist.gather(states.values).sample(key)
 
         return Sequences.from_padded(samples, states.lengths)

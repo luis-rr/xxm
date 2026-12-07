@@ -14,7 +14,6 @@ from xxm.core.dists.gaussian import FullLinearGaussian, GaussianMarginals
 from xxm.core.latents.controlled import Controlled
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import gaussian_full as gaussian_full_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.potentials.gaussian import (
     GaussianPairPotential,
 )
@@ -32,8 +31,6 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
     indexes dynamics generating $x[t]$ from $x[t-1]$. Consequently the first
     transition uses $z[1]$; $z[0]$ indexes the initial distribution.
     """
-
-    __slots__ = ()
 
     @classmethod
     def from_components(
@@ -59,7 +56,6 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
 
     @property
@@ -187,7 +183,7 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
         fitted = CovariateLinear.from_joint(fitted, self.selected_dim)
 
         return self._replace(
-            dist=filter_valid_batches(
+            dist=batch.where_supported(
                 fitted,
                 self.dist,
                 state_weights,
@@ -204,7 +200,7 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
     ) -> jax.Array:
         """Sample the next latent using the state being entered."""
         dynamics = self.conditional(inputs)
-        conditional = batch.take_along_last_batch(dynamics, dynamics.batch_shape, state)
+        conditional = dynamics.gather(state)
         return conditional.sample(key, previous)
 
     def sample(

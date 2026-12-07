@@ -275,5 +275,7 @@ def test_gaussian_chain_add_local_potential_jit():
         potential,
     )
 
-    for eager_field, jitted_field in zip(eager, jitted, strict=True):
+    for eager_field, jitted_field in zip(
+        jax.tree.leaves(eager), jax.tree.leaves(jitted), strict=True
+    ):
         np.testing.assert_allclose(jitted_field, eager_field)

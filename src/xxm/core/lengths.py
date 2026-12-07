@@ -11,7 +11,7 @@ from xxm.core import batch
 from xxm.core.mask import ArbitraryMask, FillT
 
 
-class Lengths(typing.NamedTuple):
+class Lengths(batch.Batched):
     """Valid temporal lengths for a structural batch.
 
     ``values`` has shape ``*B``. Each entry gives the number of genuine
@@ -109,52 +109,7 @@ class Lengths(typing.NamedTuple):
         )
 
     def flatten(self) -> typing.Self:
-        return batch.flatten_batch(
-            self,
-            self.batch_shape,
-        )
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(
-        self,
-        shape,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.broadcast(
-            self,
-            shape,
-            axis=axis,
-        )
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(
-            self,
-            axis=axis,
-        )
-
-    def permute(
-        self,
-        permutation,
-        axis: int = 0,
-    ) -> typing.Self:
-        return batch.permute(
-            self,
-            permutation,
-            axis=axis,
-        )
-
-    def move_axis(
-        self,
-        source: int,
-        destination: int,
-    ) -> typing.Self:
-        return batch.move_axis(
-            self,
-            source,
-            destination,
-        )
+        return self.reshape((-1,))
 
     def shift(
         self,

@@ -39,7 +39,6 @@ from xxm.core.emissions.collection import EmissionsCollection
 from xxm.core.latents.controlled import Controlled
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import poisson as poisson_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.optim.gaussian import gaussian_fit_for_dist
 from xxm.core.potentials.discrete import DiscretePotential
 
@@ -125,11 +124,8 @@ class AREmissions(
     to most recent.
     """
 
-    __slots__ = ()
-
     @property
     def batch_shape(self) -> tuple[int, ...]:
-        assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
 
     @property
@@ -328,7 +324,7 @@ class AREmissions(
                 covariance_floor=covariance_floor,
             )
 
-            return filter_valid_batches(
+            return batch.where_supported(
                 covariate_from_joint(joint, self.selected_dim),
                 current_i,
                 weights_i,
@@ -397,11 +393,7 @@ class AREmissions(
 
             key, key_observation = jax.random.split(key)
 
-            selected = batch.take_along_last_batch(
-                self.dist,
-                self.dist.batch_shape,
-                state,
-            )
+            selected = self.dist.gather(state)
             predictors = self._joint_predictors(history, step_inputs)
             observation = selected.joint().sample(key_observation, predictors)
 

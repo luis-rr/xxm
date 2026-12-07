@@ -18,7 +18,7 @@ from xxm.core.dists.gaussian import (
 from xxm.core.lengths import Lengths
 
 
-class GaussianPotential(typing.NamedTuple):
+class GaussianPotential(batch.Batched):
     r"""Gaussian potential in canonical form.
 
     $$\log \phi(u) = -\frac12 u^\top J u + h^\top u + c.$$
@@ -44,11 +44,7 @@ class GaussianPotential(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape shared by the canonical parameters."""
-        precision_shape = self.precision_blocks.shape[:-2]
-        information_shape = self.information_vectors.shape[:-1]
-        log_constant_shape = self.log_constant.shape
-        batch.require_same_shape(precision_shape, information_shape, log_constant_shape)
-        return precision_shape
+        return self.precision_blocks.shape[:-2]
 
     @property
     def variable_dim(self) -> int:
@@ -332,26 +328,6 @@ class GaussianPotential(typing.NamedTuple):
             jnp.broadcast_to(second_moment, self.batch_shape + second_moment.shape),
         )
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
     def scale(
         self,
         weights: jax.Array,
@@ -383,7 +359,7 @@ class GaussianPotential(typing.NamedTuple):
         return jax.tree.map(jnp.subtract, self, other)
 
 
-class GaussianPairPotential(typing.NamedTuple):
+class GaussianPairPotential(batch.Batched):
     r"""Pairwise Gaussian potential in canonical form.
 
     $$\log f(x_0,x_1) = -\frac12x_0^\top J_{00}x_0
@@ -406,21 +382,7 @@ class GaussianPairPotential(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         """Batch shape shared by the pair-potential parameters."""
-        left_precision_shape = self.left_precision.shape[:-2]
-        right_precision_shape = self.right_precision.shape[:-2]
-        lower_precision_shape = self.lower_precision.shape[:-2]
-        left_information_shape = self.left_information.shape[:-1]
-        right_information_shape = self.right_information.shape[:-1]
-        log_constant_shape = self.log_constant.shape
-        batch.require_same_shape(
-            left_precision_shape,
-            right_precision_shape,
-            lower_precision_shape,
-            left_information_shape,
-            right_information_shape,
-            log_constant_shape,
-        )
-        return left_precision_shape
+        return self.left_precision.shape[:-2]
 
     @property
     def variable_dim(self) -> int:
@@ -500,10 +462,6 @@ class GaussianPairPotential(typing.NamedTuple):
                 - 0.5 * n * jnp.log(2.0 * jnp.pi)
             ),
         )
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
 
     def weighted_sum(self, weights: jax.Array, *, axis: int) -> typing.Self:
         """Sum log potentials over an explicit, aligned batch axis."""
@@ -665,22 +623,6 @@ class GaussianPairPotential(typing.NamedTuple):
         )
         posterior = posterior.broadcast(self.batch_shape)
         return potential.expected_log_potential(posterior)
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     def scale(
         self,

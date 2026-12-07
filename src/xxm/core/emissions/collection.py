@@ -31,7 +31,7 @@ WOCollection = tuple[WeightedObservations, ...]
 
 
 class EmissionsCollection(
-    typing.NamedTuple,
+    batch.Batched,
     typing.Generic[EmissionT, DataT, PosteriorT],
 ):
     """
@@ -104,7 +104,7 @@ class EmissionsCollection(
                 strict=True,
             )
         ):
-            item = batch.broadcast(item, self.batch_shape, axis=0)
+            item = item.broadcast(self.batch_shape, axis=0)
             fitted.append(function(emission, q, item, i))
 
         return type(self)(tuple(fitted))
@@ -120,7 +120,7 @@ class EmissionsCollection(
         `_dispatch` or `_fit_params` broadcast it to the model batch.
         """
         return tuple(
-            batch.broadcast(session, self.batch_shape, axis=0).values
+            session.broadcast(self.batch_shape, axis=0).values
             for session in batch.Partition.split_like(data, inputs, axis=0)
         )
 
@@ -157,21 +157,6 @@ class EmissionsCollection(
     def batch_shape(self) -> tuple[int, ...]:
         """Shared model batch shape."""
         return self.emissions[0].batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
 
 class ContinuousEmissionsCollection(

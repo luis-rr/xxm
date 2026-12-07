@@ -10,7 +10,7 @@ from xxm.core import batch
 from xxm.core.lengths import Lengths
 
 
-class Categorical(typing.NamedTuple):
+class Categorical(batch.Batched):
     r"""Categorical distribution.
 
     $$\pi_k = p(z=k).$$
@@ -31,10 +31,6 @@ class Categorical(typing.NamedTuple):
         """Number of categories."""
         return self.probs.shape[-1]
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
     def permute_categories(
         self,
         permutation: jax.Array,  # (K,)
@@ -42,19 +38,6 @@ class Categorical(typing.NamedTuple):
         """Relabel categories by permutation."""
         return self._replace(
             probs=self.probs[..., permutation],
-        )
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def astype(
-        self,
-        dtype: jax.typing.DTypeLike,
-    ) -> 'Categorical':
-        """Convert to a different data type."""
-        return self._replace(
-            probs=self.probs.astype(dtype),
         )
 
     def sample(self, key: jax.Array, sample_shape: tuple[int, ...] = ()) -> jax.Array:
@@ -71,20 +54,8 @@ class Categorical(typing.NamedTuple):
         probs = batch.align_array(self.probs, self.batch_shape, values.shape)
         return jnp.take_along_axis(jnp.log(probs), values[..., None], axis=-1)[..., 0]
 
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
 
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
-
-
-class DiscreteChainMarginals(typing.NamedTuple):
+class DiscreteChainMarginals(batch.Batched):
     r"""
     Marginals of the normalized finite-state chain distribution.
 
@@ -114,26 +85,6 @@ class DiscreteChainMarginals(typing.NamedTuple):
     def num_states(self) -> int:
         """Number of discrete states."""
         return self.state_probs.shape[-1]
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        """Index only batch dimensions, retaining this object type."""
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        """Insert replicated batch dimensions at `axis`."""
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        """Remove singleton batch dimensions."""
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        """Reorder entries along a batch axis."""
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        """Move one batch axis to another position."""
-        return batch.move_axis(self, source, destination)
 
     def incoming_state_probs(
         self,
@@ -209,7 +160,7 @@ class DiscreteChainMarginals(typing.NamedTuple):
         )
 
 
-class DiscreteMarginals(typing.Protocol):
+class DiscreteMarginals(batch.Batchable, typing.Protocol):
     r"""Protocol for discrete marginals.
 
     Represents marginal probabilities $\gamma_t(k)$ of discrete latent states
@@ -231,11 +182,6 @@ class DiscreteMarginals(typing.Protocol):
     @property
     def num_states(self) -> int:
         r"""Number of discrete states $K$."""
-        ...
-
-    @property
-    def batch_shape(self) -> tuple[int, ...]:
-        r"""Shape of independent batch dimensions (*B)."""
         ...
 
     @property

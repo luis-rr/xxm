@@ -25,7 +25,6 @@ from tests.core.component_batch_helpers import (
     _values,
 )
 from xxm.arhmm.data import ARDataset
-from xxm.core import batch
 from xxm.core.affine import Affine
 from xxm.core.data import Dataset, Sequences, WeightedObservations
 from xxm.core.dists.covariate import CovariateLinear
@@ -87,9 +86,9 @@ def test_structural_operations_preserve_intrinsic_axes(component):
 @pytest.mark.parametrize('batch_shape', [(), B])
 def test_flatten_round_trip(batch_shape):
     dist = _gaussian(batch_shape + (K,))
-    flat = batch.flatten_batch(dist, batch_shape)
+    flat = dist.reshape((math.prod(batch_shape), K))
     assert flat.batch_shape == (math.prod(batch_shape), K)
-    _assert_tree_close(batch.unflatten_batch(flat, batch_shape), dist)
+    _assert_tree_close(flat.reshape(batch_shape + (K,)), dist)
 
 
 @pytest.mark.parametrize(

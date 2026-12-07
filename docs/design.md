@@ -97,7 +97,10 @@ Generic `batch.concatenate` joins an existing batch axis.
 
 #### Batch API
 
-Objects exposing `batch_shape` should, where mathematically applicable, support a consistent batch-manipulation API:
+Most objects in xxm can be batched for common operations. These objects subclass `batch.Batched` and declare annotated fields and a `batch_shape` property; the base turns it into a frozen dataclass registered as a PyTree and provides the methods above, `_replace`, and `dtype`/`astype` over its floating-point leaves. Data containers whose observations may be integer counts override `dtype` and `astype`. Type bounds and protocols use the structural `batch.Batchable`.
+
+The batch-manipulation API provides consistent methods like:
+
 
 ```python
 @property
@@ -105,23 +108,30 @@ def batch_shape(self) -> tuple[int, ...]: ...
 
 
 def select(self, index) -> Self: ...
+def item(self, index=None) -> Self: ...
 def broadcast(self, shape, axis: int = 0) -> Self: ...
 def squeeze(self, axis=None) -> Self: ...
 def permute(self, permutation, axis: int = 0) -> Self: ...
 def move_axis(self, source: int, destination: int) -> Self: ...
+def reshape(self, batch_shape) -> Self: ...
+def gather(self, indices) -> Self: ...
 ```
 
 These operations refer only to batch dimensions:
 
 * `select` indexes batch dimensions and always returns the same object type, even if all batching is removed.
+* `item` returns exactly one batch item with `batch_shape == ()`; `get` is left to collections, where it returns one session, and to `Sequences`, where it returns one unpadded array.
 * `broadcast` explicitly inserts replicated batch dimensions.
 * `squeeze` removes singleton batch dimensions.
 * `permute` reorders entries along a batch axis.
 * `move_axis` reorders batch axes.
+* `reshape` reshapes batch dimensions, preserving their total size.
+* `gather` picks one entry of the last batch axis per index: batch `(*P, K)` and integer indices `(*P, *Q)` give batch `(*P, *Q)`.
+
+Operations over several objects stay module functions in `batch`: `concatenate`, `where`, and `cartesian_broadcast`.
 
 Generic names are reserved for batch operations. Analogous operations on intrinsic dimensions use qualified names such as `squeeze_input`, `permute_variables`, or `permute_motifs`.
 
-No common `Batched` base class is required; this is a documented structural contract enforced by implementation consistency and tests.
 
 #### Naming
 
@@ -384,7 +394,7 @@ Starting models are constructed in each family's `init.py` and exposed on facade
 
 Model objects should be lightweight immutable PyTrees.
 
-`NamedTuple` is a good default when it naturally describes the object. Other immutable PyTree-friendly structures are appropriate when they provide a concrete benefit.
+Batched objects inherit `batch.Batched`. `NamedTuple` is a good default for other plain records. Other immutable PyTree-friendly structures are appropriate when they provide a concrete benefit.
 
 Model state should represent the mathematical model directly rather than an optimizer-specific encoding.
 

@@ -19,7 +19,6 @@ from xxm.core.dists.gaussian import (
 from xxm.core.dists.poisson import LinearPoisson, Poisson
 from xxm.core.optim import gaussian as gaussian_fit
 from xxm.core.optim import poisson as poisson_fit
-from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.optim.gaussian import (
     CovarianceType,
     gaussian_fit_for,
@@ -30,27 +29,14 @@ from xxm.core.potentials.gaussian import (
 )
 
 
-class Emissions(typing.Protocol):
+class Emissions(batch.Batchable, typing.Protocol):
     """Protocol for emission models over continuous latents."""
-
-    @property
-    def batch_shape(self) -> tuple[int, ...]: ...
 
     @property
     def latent_dim(self) -> int: ...
 
     @property
     def observation_dim(self) -> int: ...
-
-    def select(self, index: batch.SelT) -> typing.Self: ...
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self: ...
-
-    def squeeze(self, axis=None) -> typing.Self: ...
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self: ...
-
-    def move_axis(self, source: int, destination: int) -> typing.Self: ...
 
     def sample(self, key, latents) -> Sequences:
         """Sample observations conditional on latent values."""
@@ -190,7 +176,7 @@ def _flatten_fit_data(
     )
 
 
-class GaussianEmissions(typing.NamedTuple):
+class GaussianEmissions(batch.Batched):
     r"""Linear-Gaussian emissions.
 
     $$y_t|x_t \sim \mathcal{N}(Cx_t + d, R).$$
@@ -215,21 +201,6 @@ class GaussianEmissions(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         return self.dist.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     def conditional(
         self,
@@ -362,7 +333,7 @@ class GaussianEmissions(typing.NamedTuple):
             batch_shape=self.batch_shape,
         )
 
-        fitted = filter_valid_batches(fitted, self.dist, weights)
+        fitted = batch.where_supported(fitted, self.dist, weights)
 
         return self._replace(dist=fitted)
 
@@ -431,7 +402,7 @@ class GaussianEmissions(typing.NamedTuple):
         )
 
 
-class PoissonEmissions(typing.NamedTuple):
+class PoissonEmissions(batch.Batched):
     r"""Linear Poisson emissions for continuous latent variables.
 
     $$y_t\mid x_t \sim \operatorname{Poisson}(\lambda_t),
@@ -455,21 +426,6 @@ class PoissonEmissions(typing.NamedTuple):
     @property
     def batch_shape(self) -> tuple[int, ...]:
         return self.dist.batch_shape
-
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
 
     def conditional(
         self,
@@ -622,7 +578,7 @@ class PoissonEmissions(typing.NamedTuple):
             batch_shape=self.batch_shape,
         )
 
-        fitted = filter_valid_batches(fitted, self.dist, weights)
+        fitted = batch.where_supported(fitted, self.dist, weights)
 
         return self._replace(dist=fitted)
 
