@@ -509,10 +509,14 @@ class GaussianSLDS(VariationalSLDS[GaussianEmissions]):
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         noise: CovarianceType = 'diagonal',
+        dynamics_channels: _facade.Channels = 'all',
+        transition_channels: _facade.Channels = 'none',
     ) -> GaussianSLDSCollection:
         """Transfer K-means AR-HMMs over per-session PCA pseudo-latents."""
 
         pseudo_latents = cls.pseudo_latents_via_pca(data, latent_dim)
+        dynamics_selector = _facade.resolve_channels(dynamics_channels, data)
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         arhmms = GaussianARHMM.via_kmeans(
             key,
             pseudo_latents,
@@ -521,6 +525,8 @@ class GaussianSLDS(VariationalSLDS[GaussianEmissions]):
             self_transition_prob=self_transition_prob,
             covariance_floor=covariance_floor,
             noise='full',
+            transition_channels=transition_selector,
+            emission_channels=dynamics_selector,
         )
         return cls.from_arhmm(
             arhmms.infer(pseudo_latents),
@@ -542,6 +548,8 @@ class GaussianSLDS(VariationalSLDS[GaussianEmissions]):
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         progress: Progress = 'AR-HMM',
         noise: CovarianceType = 'diagonal',
+        dynamics_channels: _facade.Channels = 'all',
+        transition_channels: _facade.Channels = 'none',
     ) -> GaussianSLDSCollection:
         """
         Transfer AR-HMMs fitted to per-session PCA pseudo-latents.
@@ -552,6 +560,8 @@ class GaussianSLDS(VariationalSLDS[GaussianEmissions]):
         """
 
         pseudo_latents = cls.pseudo_latents_via_pca(data, latent_dim)
+        dynamics_selector = _facade.resolve_channels(dynamics_channels, data)
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         arhmms = GaussianARHMM.via_kmeans(
             key,
             pseudo_latents,
@@ -560,6 +570,8 @@ class GaussianSLDS(VariationalSLDS[GaussianEmissions]):
             self_transition_prob=self_transition_prob,
             covariance_floor=covariance_floor,
             noise='full',
+            transition_channels=transition_selector,
+            emission_channels=dynamics_selector,
         )
         fit = arhmms.fit(pseudo_latents, num_iters=num_arhmm_iters, progress=progress)
         return cls.from_arhmm(
@@ -662,12 +674,16 @@ class PoissonSLDS(LaplaceSLDS[PoissonEmissions]):
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         count_floor: float = poisson_fit.DEFAULT_COUNT_FLOOR,
+        dynamics_channels: _facade.Channels = 'all',
+        transition_channels: _facade.Channels = 'none',
     ) -> PoissonSLDSCollection:
         """Transfer K-means AR-HMMs over per-session log-count PCA pseudo-latents."""
 
         pseudo_latents = cls.pseudo_latents_via_pca(
             data, latent_dim, count_floor=count_floor
         )
+        dynamics_selector = _facade.resolve_channels(dynamics_channels, data)
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         arhmms = GaussianARHMM.via_kmeans(
             key,
             pseudo_latents,
@@ -676,6 +692,8 @@ class PoissonSLDS(LaplaceSLDS[PoissonEmissions]):
             self_transition_prob=self_transition_prob,
             covariance_floor=covariance_floor,
             noise='full',
+            transition_channels=transition_selector,
+            emission_channels=dynamics_selector,
         )
         return cls.from_arhmm(
             arhmms.infer(pseudo_latents),
@@ -696,6 +714,8 @@ class PoissonSLDS(LaplaceSLDS[PoissonEmissions]):
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         count_floor: float = poisson_fit.DEFAULT_COUNT_FLOOR,
         progress: Progress = 'AR-HMM',
+        dynamics_channels: _facade.Channels = 'all',
+        transition_channels: _facade.Channels = 'none',
     ) -> PoissonSLDSCollection:
         """
         Transfer AR-HMMs fitted to per-session log-count PCA pseudo-latents.
@@ -708,6 +728,8 @@ class PoissonSLDS(LaplaceSLDS[PoissonEmissions]):
         pseudo_latents = cls.pseudo_latents_via_pca(
             data, latent_dim, count_floor=count_floor
         )
+        dynamics_selector = _facade.resolve_channels(dynamics_channels, data)
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         arhmms = GaussianARHMM.via_kmeans(
             key,
             pseudo_latents,
@@ -716,6 +738,8 @@ class PoissonSLDS(LaplaceSLDS[PoissonEmissions]):
             self_transition_prob=self_transition_prob,
             covariance_floor=covariance_floor,
             noise='full',
+            transition_channels=transition_selector,
+            emission_channels=dynamics_selector,
         )
         fit = arhmms.fit(pseudo_latents, num_iters=num_arhmm_iters, progress=progress)
         return cls.from_arhmm(fit.inferred, data, covariance_floor=covariance_floor)

@@ -56,11 +56,6 @@ def _validate_initialization(
             'for lag-1 switching-dynamics initialization'
         )
 
-    if data.input_dim != 0:
-        raise NotImplementedError(
-            'SLDS initialization with known dynamics inputs is not yet supported'
-        )
-
 
 def _pca_pseudo_latents(
     values: jax.Array,  # (*B, T, D_y)
@@ -70,15 +65,15 @@ def _pca_pseudo_latents(
     """
     Project `values` onto PCA pseudo-latents, wrapped as pseudo-observations.
 
-    One PCA space is fit from all visible valid rows. Source lengths and
-    visibility are preserved; inputs are not forwarded, since the auxiliary
-    AR-HMM only discovers switching structure in latent dynamics.
+    One PCA space is fit from all visible valid rows. Source lengths,
+    visibility, and inputs are preserved for the auxiliary AR-HMM.
     """
     _validate_initialization(data, latent_dim)
     return Dataset.from_padded(
         observations=_masked_pca_latents(values, data, latent_dim),
         lengths=data.lengths,
         visible=data.visible,
+        inputs=data.inputs.values,
     )
 
 
@@ -334,11 +329,6 @@ def _observed_session_rows(
         raise ValueError(
             'pseudo-latents and data must have the same number of sessions; got '
             f'{len(pseudo_latents.datasets)} and {len(data.datasets)}'
-        )
-
-    if data.input_dim != 0:
-        raise NotImplementedError(
-            'SLDS initialization with known dynamics inputs is not yet supported'
         )
 
     for session, (latents, dataset) in enumerate(

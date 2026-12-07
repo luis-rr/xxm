@@ -56,6 +56,46 @@ def test_gaussian_via_pca_returns_requested_model_structure():
         assert jnp.all(jnp.isfinite(leaf))
 
 
+def test_gaussian_via_pca_routes_initialization_inputs():
+    observations = jnp.array(
+        [
+            [0.0, 1.0],
+            [1.0, 0.0],
+            [2.0, 1.0],
+            [1.0, -1.0],
+        ]
+    )
+    inputs = jnp.array(
+        [
+            [1.0, -1.0],
+            [0.0, 2.0],
+            [-1.0, 1.0],
+            [2.0, 0.0],
+        ]
+    )
+    data = DatasetCollection.from_datasets(
+        (Dataset.from_array(observations, inputs=inputs),)
+    )
+
+    model = (
+        GaussianSLDS.via_pca(
+            key=jax.random.key(0),
+            data=data,
+            num_states=2,
+            latent_dim=1,
+            dynamics_channels=(1,),
+            transition_channels=(0,),
+        )
+        .get()
+        .core
+    )
+
+    assert model.dynamics.input_selector.shape == (1, 2)
+    assert model.dynamics.input_coefficients.shape == (2, 1, 1)
+    assert model.transitions.input_selector.shape == (1, 2)
+    assert model.transitions.dist.input_coefficients.shape == (2, 2, 1)
+
+
 @pytest.mark.parametrize('facade', [xxm.GaussianSLDS, xxm.PoissonSLDS])
 def test_slds_arhmm_warm_start(facade):
     observations = jnp.array(
