@@ -3,9 +3,9 @@ import numpy as np
 
 from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.affine import Affine
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.discrete import Categorical
 from xxm.core.dists.gaussian import (
-    ControlledLinearGaussian,
     FullGaussian,
     FullLinearGaussian,
 )
@@ -50,7 +50,7 @@ def _make_model() -> Model:
             )
         ),
         dynamics=GaussianLinearSwitchingDynamics(
-            dist=ControlledLinearGaussian.from_joint(
+            dist=CovariateLinear.from_joint(
                 FullLinearGaussian.from_components(
                     jnp.array(
                         [

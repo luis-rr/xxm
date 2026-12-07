@@ -147,7 +147,11 @@ class Affine(typing.NamedTuple):
         """Frobenius norm of coefficients and bias for each output dimension."""
         return jnp.sqrt(jnp.sum(self.coefficients_flat**2, axis=-1) + self.bias**2)
 
-    def shift(self, center: jax.Array) -> typing.Self:
+    def shift_output(self, offset: jax.Array) -> typing.Self:
+        r"""Add `offset`, aligned with the bias, to the output: $g(u) = f(u) + \text{offset}$."""
+        return self._replace(bias=self.bias + offset)
+
+    def shift_input(self, center: jax.Array) -> typing.Self:
         r"""
         Translate the input origin so the shifted map $g$ satisfies
         $g(u-\text{center}) = f(u)$.
@@ -167,9 +171,7 @@ class Affine(typing.NamedTuple):
             self.flatten_input(center),
         )
 
-        return self._replace(
-            bias=self.bias + shift,
-        )
+        return self.shift_output(shift)
 
     def apply(self, values: jax.Array) -> jax.Array:
         """Evaluate inputs shaped `(*batch_shape, *query_shape, *input_shape)`."""

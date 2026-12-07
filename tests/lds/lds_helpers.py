@@ -1,8 +1,8 @@
 import jax
 from jax import numpy as jnp
 
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.gaussian import (
-    ControlledLinearGaussian,
     FullGaussian,
     FullLinearGaussian,
 )
@@ -20,7 +20,7 @@ def make_model() -> Model[GaussianEmissions]:
             ),
         ),
         dynamics=GaussianLinearDynamics(
-            dist=ControlledLinearGaussian.from_joint(
+            dist=CovariateLinear.from_joint(
                 FullLinearGaussian.from_components(
                     jnp.array([[0.9, 0.1], [0.0, 0.8]]),
                     jnp.array([0.05, -0.05]),

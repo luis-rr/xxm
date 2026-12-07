@@ -4,9 +4,9 @@ import numpy as np
 
 from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.data import Dataset, DatasetCollection, WeightedObservations
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.discrete import Categorical
 from xxm.core.dists.gaussian import (
-    ControlledLinearGaussian,
     FullGaussian,
     FullLinearGaussian,
 )
@@ -50,7 +50,7 @@ def _single_state_model() -> Model:
             dist=FullGaussian.from_moments(jnp.array([[0.0]]), jnp.array([[[1.0]]])),
         ),
         dynamics=GaussianLinearSwitchingDynamics(
-            dist=ControlledLinearGaussian.from_joint(
+            dist=CovariateLinear.from_joint(
                 FullLinearGaussian.from_components(
                     jnp.array([[[0.8]]]), jnp.array([[0.2]]), jnp.array([[[0.5]]])
                 ),
@@ -96,7 +96,7 @@ def _two_state_model() -> Model:
             ),
         ),
         dynamics=GaussianLinearSwitchingDynamics(
-            dist=ControlledLinearGaussian.from_joint(
+            dist=CovariateLinear.from_joint(
                 FullLinearGaussian.from_components(
                     jnp.array(
                         [

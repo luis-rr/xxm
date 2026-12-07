@@ -5,8 +5,8 @@ from jax import numpy as jnp
 
 from xxm.core.affine import Affine
 from xxm.core.data import Dataset, DatasetCollection
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.gaussian import (
-    ControlledLinearGaussian,
     FullGaussian,
     FullLinearGaussian,
 )
@@ -30,7 +30,7 @@ def make_scalar_poisson_model() -> Model[PoissonEmissions]:
             dist=FullGaussian.from_moments(jnp.zeros(1), jnp.eye(1))
         ),
         dynamics=GaussianLinearDynamics(
-            dist=ControlledLinearGaussian.from_joint(
+            dist=CovariateLinear.from_joint(
                 FullLinearGaussian.from_components(
                     jnp.eye(1), jnp.zeros(1), jnp.eye(1)
                 ),

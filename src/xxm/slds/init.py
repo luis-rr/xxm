@@ -9,8 +9,8 @@ from xxm.arhmm.core import Model as ARHMMModel
 from xxm.arhmm.core import Posterior as ARHMMPosterior
 from xxm.arhmm.data import ARDatasetCollection
 from xxm.core.data import Dataset, DatasetCollection
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.gaussian import (
-    ControlledLinearGaussian,
     FullLinearGaussian,
     LinearGaussian,
 )
@@ -254,7 +254,7 @@ def init_from_arhmm(
     )
 
     dynamics = GaussianLinearSwitchingDynamics(
-        dist=ControlledLinearGaussian.from_joint(
+        dist=CovariateLinear.from_joint(
             _full_dynamics(dist).reshape_input((dist.output_dim,)),
             0,
         ),

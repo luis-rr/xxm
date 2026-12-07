@@ -3,9 +3,9 @@ import numpy as np
 
 from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.data import Dataset, DatasetCollection, Sequences
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.discrete import Categorical, DiscreteChainMarginals
 from xxm.core.dists.gaussian import (
-    ControlledLinearGaussian,
     FullGaussian,
     FullGaussianNoise,
     FullLinearGaussian,
@@ -76,7 +76,7 @@ def _posterior() -> Posterior:
 
 def _dynamics() -> GaussianLinearSwitchingDynamics:
     return GaussianLinearSwitchingDynamics(
-        dist=ControlledLinearGaussian.from_joint(
+        dist=CovariateLinear.from_joint(
             FullLinearGaussian.from_components(
                 jnp.zeros((1, 1, 1)), jnp.zeros((1, 1)), jnp.ones((1, 1, 1))
             ),

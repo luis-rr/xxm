@@ -7,11 +7,9 @@ import jax.numpy as jnp
 
 from xxm.core import batch
 from xxm.core.data import Sequences
-from xxm.core.dists.discrete import (
-    Categorical,
-    ControlledCategorical,
-    DiscreteMarginals,
-)
+from xxm.core.dists.covariate import CovariateCategorical
+from xxm.core.dists.discrete import Categorical, DiscreteMarginals
+from xxm.core.latents.controlled import Controlled
 from xxm.core.optim import categorical as categorical_fit
 from xxm.core.optim.batch import filter_valid_batches
 from xxm.core.optim.newton import DEFAULT_OPTIM_PARAMS, OptimParams
@@ -90,7 +88,7 @@ class CategoricalInitial(typing.NamedTuple):
         return self.dist.probs
 
 
-class CategoricalTransitions(typing.NamedTuple):
+class CategoricalTransitions(Controlled[CovariateCategorical]):
     r"""Transition probabilities for discrete latent states.
 
     $$p(z_t=j \mid z_{t-1}=i, u_t)
@@ -104,11 +102,8 @@ class CategoricalTransitions(typing.NamedTuple):
     into $z_t$.
     """
 
-    dist: ControlledCategorical  # batch (*B, K); K is the previous state axis
-    # The selector stays on the component so that it consumes raw inputs: data
-    # stays model-agnostic and every entry point works on `Dataset.inputs`.
-    # Selecting costs O(T D_u D_s) per use, negligible next to inference.
-    input_selector: jax.Array  # (*B, D_s, D_u)
+    # `dist` is batched (*B, K); K is the previous state axis.
+    __slots__ = ()
 
     @classmethod
     def from_components(
@@ -120,8 +115,9 @@ class CategoricalTransitions(typing.NamedTuple):
     ) -> typing.Self:
         """Construct transitions from probabilities and selected-input coefficients."""
         return cls(
-            dist=ControlledCategorical(
-                Categorical(jnp.asarray(probs)), jnp.asarray(input_coefficients)
+            dist=CovariateCategorical(
+                Categorical(jnp.asarray(probs)),
+                jnp.asarray(input_coefficients),
             ),
             input_selector=jnp.asarray(input_selector),
         )
@@ -131,41 +127,12 @@ class CategoricalTransitions(typing.NamedTuple):
         assert self.dist.batch_shape
         return self.dist.batch_shape[:-1]
 
-    def select(self, index: batch.SelT) -> typing.Self:
-        return batch.select(self, index)
-
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
-        return batch.broadcast(self, shape, axis=axis)
-
-    def squeeze(self, axis=None) -> typing.Self:
-        return batch.squeeze(self, axis=axis)
-
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
-        return batch.permute(self, permutation, axis=axis)
-
-    def move_axis(self, source: int, destination: int) -> typing.Self:
-        return batch.move_axis(self, source, destination)
-
     @property
     def num_states(self) -> int:
         """Number of discrete states $K$."""
         assert self.dist.batch_shape
         assert self.dist.batch_shape[-1] == self.dist.num_categories
         return self.dist.num_categories
-
-    @property
-    def input_dim(self) -> int:
-        """Dimension $D_u$ of the raw known inputs."""
-        return self.input_selector.shape[-1]
-
-    @property
-    def selected_dim(self) -> int:
-        """Dimension $D_s$ of the selected inputs $G u$."""
-        return self.input_selector.shape[-2]
-
-    def selected_inputs(self, inputs: jax.Array) -> jax.Array:
-        """Map raw inputs `(*B, *Q, D_u)` to selected inputs `(*B, *Q, D_s)`."""
-        return batch.multiply_matvec(self.input_selector, inputs, self.batch_shape)
 
     def transition_probs(self, inputs: jax.Array) -> jax.Array:
         """Transition matrices `(*B, *Q, K, K)` for raw inputs `(*B, *Q, D_u)`."""
@@ -381,7 +348,7 @@ class CategoricalTransitions(typing.NamedTuple):
         )
 
         # Write the shared coefficients into every previous-state row.
-        fitted = ControlledCategorical(
+        fitted = CovariateCategorical(
             Categorical(jax.nn.softmax(logits, axis=-1)),
             jnp.broadcast_to(
                 shared[..., None, :, :],

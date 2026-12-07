@@ -470,7 +470,7 @@ def _linear_from_marginals(
     centered_means = input_means - center
 
     # b + A x = (b + A center) + A (x - center)
-    centered_affine = initial_affine.shift(
+    centered_affine = initial_affine.shift_input(
         center,
     )
 
@@ -506,7 +506,7 @@ def _linear_from_marginals(
     )
 
     return LinearPoisson(
-        affine=final.params.affine.shift(
+        affine=final.params.affine.shift_input(
             -center,
         ),
     )

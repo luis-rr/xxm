@@ -28,8 +28,8 @@ from xxm.arhmm.data import ARDataset
 from xxm.core import batch
 from xxm.core.affine import Affine
 from xxm.core.data import Dataset, Sequences, WeightedObservations
+from xxm.core.dists.covariate import CovariateLinear
 from xxm.core.dists.discrete import DiscreteChainMarginals
-from xxm.core.dists.gaussian import ControlledLinearGaussian
 from xxm.core.emissions import continuous, discrete
 from xxm.core.latents.gaussian import (
     GaussianInitial,
@@ -251,7 +251,7 @@ def test_representative_batched_fits_are_jittable():
     posterior = _continuous_posterior()
     assert GaussianInitial(_gaussian(B)).fit_params(posterior).batch_shape == B
     dynamics = GaussianLinearDynamics(
-        ControlledLinearGaussian.from_joint(_linear(B), 0),
+        CovariateLinear.from_joint(_linear(B), 0),
         jnp.zeros(B + (0, 0), dtype=jnp.float32),
     )
     inputs = Sequences.from_padded(

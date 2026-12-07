@@ -209,7 +209,7 @@ class SLDS(
             'dynamics_input_coefficients': self.core.dynamics.input_coefficients,
             'dynamics_input_selector': self.core.dynamics.input_selector,
             'dynamics_bias': self.core.dynamics.dist.bias,
-            'dynamics_covariances': self.core.dynamics.dist.covariance,
+            'dynamics_covariances': self.core.dynamics.dist.linear.covariance,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
             ),

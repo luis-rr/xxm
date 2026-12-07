@@ -8,7 +8,8 @@ from jax import numpy as jnp
 
 from xxm.core.affine import Affine
 from xxm.core.data import Dataset, WeightedObservations
-from xxm.core.dists.gaussian import ControlledLinearGaussian, FullGaussianNoise
+from xxm.core.dists.covariate import CovariateLinear
+from xxm.core.dists.gaussian import FullGaussianNoise
 from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import (
     EmissionsT,
@@ -200,7 +201,7 @@ def _init_dynamics(
     )
 
     return GaussianLinearDynamics(
-        dist=ControlledLinearGaussian.from_joint(dist, selected_dim),
+        dist=CovariateLinear.from_joint(dist, selected_dim),
         input_selector=input_selector,
     )
 
