@@ -92,6 +92,8 @@ def test_hmm_observation_mean_selects_matching_data_and_emission():
         HMMParams(
             initial_probs=jnp.ones(1),
             transition_probs=jnp.ones((1, 1)),
+            transition_input_coefficients=jnp.zeros((1, 1, 0)),
+            transition_input_selector=jnp.zeros((0, 0)),
             emissions=(
                 {
                     'mean': jnp.full((1, 1), 2.0),
@@ -121,6 +123,8 @@ def test_arhmm_inferred_conditionals_forward_session():
         HMMParams(
             initial_probs=jnp.ones(1),
             transition_probs=jnp.ones((1, 1)),
+            transition_input_coefficients=jnp.zeros((1, 1, 0)),
+            transition_input_selector=jnp.zeros((0, 0)),
             emissions=(
                 {
                     'coefficients': jnp.ones((1, 1, 1, 1)),

@@ -129,27 +129,6 @@ def _initial_latents(
     return jnp.concatenate(trajectories, axis=0)
 
 
-def _sampling_inputs(
-    model: Model,
-    ls: LengthsSpec,
-    inputs: jax.Array | None,
-) -> Sequences:
-
-    if inputs is not None:
-        values = jnp.asarray(inputs)
-    else:
-        if model.dynamics.input_dim != 0:
-            raise ValueError('controlled SLDS sampling requires explicit inputs')
-        values = jnp.empty(
-            (*ls.batch_shape, ls.max_steps, 0),
-            dtype=model.dynamics.dist.bias.dtype,
-        )
-    expected = (*ls.batch_shape, ls.max_steps, model.dynamics.input_dim)
-    if values.shape != expected:
-        raise ValueError(f'inputs must have shape {expected}; got {values.shape}')
-    return Sequences.from_padded(values, ls.lengths)
-
-
 def _conditioned_dynamics(model: Model, inputs: jax.Array | None) -> FullLinearGaussian:
     if inputs is None:
         if model.dynamics.input_dim != 0:
@@ -220,6 +199,10 @@ class SLDS(
         return {
             'initial_probs': self.core.state_initial.dist.probs,
             'transition_probs': self.core.transitions.dist.probs,
+            'transition_input_coefficients': (
+                self.core.transitions.dist.input_coefficients
+            ),
+            'transition_input_selector': self.core.transitions.input_selector,
             'latent_initial_means': self.core.latent_initial.dist.mean,
             'latent_initial_covariances': self.core.latent_initial.dist.covariance,
             'dynamics_coefficients': self.core.dynamics.latent_coefficients,
@@ -258,10 +241,10 @@ class SLDS(
                         probs=params['initial_probs'],
                     )
                 ),
-                transitions=CategoricalTransitions(
-                    dist=Categorical(
-                        probs=params['transition_probs'],
-                    )
+                transitions=CategoricalTransitions.from_components(
+                    probs=params['transition_probs'],
+                    input_coefficients=params['transition_input_coefficients'],
+                    input_selector=params['transition_input_selector'],
                 ),
                 latent_initial=StateConditionedGaussian(
                     dist=FullGaussian.from_moments(
@@ -298,7 +281,12 @@ class SLDS(
 
         return self.core.sample(
             key,
-            inputs=_sampling_inputs(self.core, ls, inputs),
+            inputs=_facade.sampling_inputs(
+                ls,
+                inputs,
+                input_dim=self.core.dynamics.input_dim,
+                dtype=self.core.dynamics.dist.dtype,
+            ),
             session=session,
         )
 

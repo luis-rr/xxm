@@ -7,10 +7,14 @@ import jax.numpy as jnp
 
 from xxm.core import batch
 from xxm.core.data import Sequences
-from xxm.core.dists.discrete import Categorical, DiscreteMarginals
-from xxm.core.lengths import LengthsSpec
+from xxm.core.dists.discrete import (
+    Categorical,
+    ControlledCategorical,
+    DiscreteMarginals,
+)
 from xxm.core.optim import categorical as categorical_fit
 from xxm.core.optim.batch import filter_valid_batches
+from xxm.core.optim.newton import DEFAULT_OPTIM_PARAMS, OptimParams
 from xxm.core.potentials.discrete import DiscreteChainPotentials
 
 
@@ -87,12 +91,40 @@ class CategoricalInitial(typing.NamedTuple):
 
 
 class CategoricalTransitions(typing.NamedTuple):
-    r"""Stationary transition probabilities for discrete latent states.
+    r"""Transition probabilities for discrete latent states.
 
-    `dist.probs[...,i,j]` stores $P(i,j)=p(z_{t+1}=j\mid z_t=i)$.
+    $$p(z_t=j \mid z_{t-1}=i, u_t)
+    = \operatorname{softmax}_j\big(\log P_{ij} + w_{ij} \cdot G u_t\big).$$
+
+    `dist` holds one categorical row per previous state $i$: baseline
+    probabilities $P_{i\cdot}$, reached when the selected inputs are zero, and
+    input coefficients $w_{i\cdot}$. The fixed selector $G$ (`input_selector`)
+    maps raw inputs $u_t$ to the selected inputs $G u_t$. A selector with zero
+    rows gives stationary transitions. Inputs at time $t$ drive the transition
+    into $z_t$.
     """
 
-    dist: Categorical  # underlying batch (*B, K); K is the previous state axis
+    dist: ControlledCategorical  # batch (*B, K); K is the previous state axis
+    # The selector stays on the component so that it consumes raw inputs: data
+    # stays model-agnostic and every entry point works on `Dataset.inputs`.
+    # Selecting costs O(T D_u D_s) per use, negligible next to inference.
+    input_selector: jax.Array  # (*B, D_s, D_u)
+
+    @classmethod
+    def from_components(
+        cls,
+        *,
+        probs: jax.Array,  # (*B, K, K)
+        input_coefficients: jax.Array,  # (*B, K, K, D_s)
+        input_selector: jax.Array,  # (*B, D_s, D_u)
+    ) -> typing.Self:
+        """Construct transitions from probabilities and selected-input coefficients."""
+        return cls(
+            dist=ControlledCategorical(
+                Categorical(jnp.asarray(probs)), jnp.asarray(input_coefficients)
+            ),
+            input_selector=jnp.asarray(input_selector),
+        )
 
     @property
     def batch_shape(self) -> tuple[int, ...]:
@@ -121,24 +153,64 @@ class CategoricalTransitions(typing.NamedTuple):
         assert self.dist.batch_shape[-1] == self.dist.num_categories
         return self.dist.num_categories
 
-    def conditional(self, previous: jax.Array) -> Categorical:
-        """Conditional distribution $p(z_t|z_{t-1})$ for next state."""
-        return batch.take_along_last_batch(self.dist, self.dist.batch_shape, previous)
+    @property
+    def input_dim(self) -> int:
+        """Dimension $D_u$ of the raw known inputs."""
+        return self.input_selector.shape[-1]
 
-    def sample_next(self, key: jax.Array, previous: jax.Array) -> jax.Array:
-        """Sample next state conditional on previous state."""
-        return self.conditional(previous).sample(key)
+    @property
+    def selected_dim(self) -> int:
+        """Dimension $D_s$ of the selected inputs $G u$."""
+        return self.input_selector.shape[-2]
+
+    def selected_inputs(self, inputs: jax.Array) -> jax.Array:
+        """Map raw inputs `(*B, *Q, D_u)` to selected inputs `(*B, *Q, D_s)`."""
+        return batch.multiply_matvec(self.input_selector, inputs, self.batch_shape)
+
+    def transition_probs(self, inputs: jax.Array) -> jax.Array:
+        """Transition matrices `(*B, *Q, K, K)` for raw inputs `(*B, *Q, D_u)`."""
+        return self._next_state_rows(inputs).probs
+
+    def conditional(self, previous: jax.Array, inputs: jax.Array) -> Categorical:
+        r"""Next-state distribution $p(z_t \mid z_{t-1}, u_t)$.
+
+        `previous` has shape `(*B, *Q)` and `inputs` `(*B, *Q, D_u)`; query axes
+        become batch axes of the result.
+        """
+        rows = self._next_state_rows(inputs)
+
+        return batch.take_along_last_batch(rows, rows.batch_shape, previous)
+
+    def _next_state_rows(self, inputs: jax.Array) -> Categorical:
+        """Next-state distributions, batch `(*B, *Q, K)` with previous states last."""
+        state_inputs = batch.broadcast_array(
+            self.selected_inputs(inputs),
+            (self.num_states,),
+            axis=len(self.batch_shape),
+        )
+        rows = self.dist.conditional(state_inputs)  # batch (*B, K, *Q)
+
+        return rows.move_axis(len(self.batch_shape), -1)
+
+    def sample_next(
+        self,
+        key: jax.Array,
+        previous: jax.Array,
+        inputs: jax.Array,
+    ) -> jax.Array:
+        """Sample next state conditional on previous state and inputs."""
+        return self.conditional(previous, inputs).sample(key)
 
     def sample(
         self,
         key: jax.Array,
         initial_state: jax.Array,
-        ls: LengthsSpec,
+        inputs: Sequences,
     ) -> Sequences:
-        """Sample one dense state trajectory up to `max_steps`."""
-        if ls.max_steps < 1:
-            raise ValueError('max_steps must be at least 1')
-        batch.require_same_shape(self.batch_shape, ls.batch_shape)
+        """Sample one dense state trajectory; boundary input zero is unused."""
+        if inputs.max_steps < 1:
+            raise ValueError('inputs must have at least one time step')
+        batch.require_same_shape(self.batch_shape, inputs.batch_shape)
 
         if initial_state.shape != self.batch_shape:
             raise ValueError(
@@ -146,22 +218,18 @@ class CategoricalTransitions(typing.NamedTuple):
                 f'got {initial_state.shape}'
             )
 
-        def step(carry, _):
+        def step(carry, step_inputs):
             state, key = carry
 
             key, sample_key = jax.random.split(key)
-            state = self.sample_next(
-                sample_key,
-                state,
-            )
+            state = self.sample_next(sample_key, state, step_inputs)
 
             return (state, key), state
 
         _, subsequent_states = jax.lax.scan(
             step,
             (initial_state, key),
-            xs=None,
-            length=ls.max_steps - 1,
+            inputs.select_time(start=1).time_major(),
         )
 
         subsequent_states = jnp.moveaxis(
@@ -177,7 +245,7 @@ class CategoricalTransitions(typing.NamedTuple):
             ],
             axis=-1,
         )
-        return Sequences.from_padded(values, ls.lengths)
+        return Sequences.from_padded(values, inputs.lengths)
 
     def permute_states(self, permutation: jax.Array) -> 'CategoricalTransitions':
         """Relabel states by permutation."""
@@ -188,9 +256,22 @@ class CategoricalTransitions(typing.NamedTuple):
     def fit_params(
         self,
         posterior: DiscreteMarginals,
+        inputs: Sequences,
         pseudocount=categorical_fit.DEFAULT_PSEUDOCOUNT,
+        ridge=categorical_fit.DEFAULT_RIDGE,
+        optim_params: OptimParams = DEFAULT_OPTIM_PARAMS,
     ) -> typing.Self:
-        r"""Fit transition probabilities from posterior pair marginals $\xi_t(i,j)$."""
+        r"""Fit transitions from posterior pair marginals $\xi_t(i,j)$.
+
+        Without selected inputs, transition probabilities have the closed-form
+        pseudocount estimate. With selected inputs, baseline logits and one
+        coefficient row $w_j$ per next state, shared by all previous states,
+        are fitted by Newton search with a relative `ridge`. Previous states
+        without expected departures keep their current row.
+        """
+        # TODO: consider untying w_ij across previous states i (origin-destination
+        # form), so inputs can act on specific i -> j transitions. The representation
+        # already stores one row per previous state.
 
         if posterior.num_states != self.num_states:
             raise ValueError('posterior and transitions must share states')
@@ -201,61 +282,143 @@ class CategoricalTransitions(typing.NamedTuple):
         if pairs.shape != (*expected_shape, self.num_states, self.num_states):
             raise ValueError('posterior pair probabilities must match time and states')
 
-        pairs = posterior.lengths.transitions().clear(pairs)
+        transition_lengths = posterior.lengths.transitions()
+        pairs = transition_lengths.clear(pairs)
 
         replicate_shape = batch.split_prefix(
-            posterior.batch_shape, self.batch_shape, name='posterior batch shape'
-        )
-
-        samples = batch.pool_samples(
-            pairs,
+            posterior.batch_shape,
             self.batch_shape,
-            (*replicate_shape, posterior.max_steps - 1),
+            name='posterior batch shape',
         )
-        expected_transitions = samples.sum(axis=-3)
+        sample_shape = (*replicate_shape, posterior.max_steps - 1)
+
+        if self.selected_dim == 0:
+            return self._fit_stationary(
+                pairs,
+                sample_shape,
+                pseudocount=pseudocount,
+            )
+
+        else:
+            # Selected inputs on the transition timeline, cleared beyond each sequence.
+            transition_inputs = inputs.broadcast(self.batch_shape, axis=0).select_time(
+                start=1
+            )
+            values = transition_lengths.clear(
+                self.selected_inputs(transition_inputs.values)
+            )
+
+            return self._fit_input_driven(
+                pairs,
+                values,
+                sample_shape,
+                ridge=ridge,
+                optim_params=optim_params,
+            )
+
+    def _fit_stationary(
+        self,
+        pairs: jax.Array,  # (*B, *R, T-1, K, K)
+        sample_shape: tuple[int, ...],
+        *,
+        pseudocount: float,
+    ) -> typing.Self:
+        """Closed-form fit from pooled transition counts."""
+        samples = batch.pool_samples(pairs, self.batch_shape, sample_shape)
+        expected_transitions = samples.sum(axis=-3)  # (*B, K, K)
 
         fitted = categorical_fit.from_counts(
             expected_transitions,
             pseudocount=pseudocount,
         )
-
-        return self._replace(
-            dist=filter_valid_batches(
-                fitted,
-                self.dist,
-                expected_transitions,
-            )
+        fitted = filter_valid_batches(
+            fitted,
+            self.dist.dist,
+            expected_transitions,
         )
 
-    def compute_pair_potentials(self, ls: LengthsSpec) -> jax.Array:
-        """Construct homogeneous transition factors over the sequence batch."""
+        return self._replace(dist=self.dist._replace(dist=fitted))
 
-        replicate_shape = batch.split_prefix(
-            ls.batch_shape,
+    def _fit_input_driven(
+        self,
+        pairs: jax.Array,  # (*B, *R, T-1, K, K)
+        values: jax.Array,  # (*B, *R, T-1, D_s)
+        sample_shape: tuple[int, ...],
+        *,
+        ridge: float,
+        optim_params: OptimParams,
+    ) -> typing.Self:
+        """Newton fit of baseline logits and shared input coefficients."""
+        pairs, values = batch.pool_samples(
+            (pairs, values),
             self.batch_shape,
-            name='lengths batch shape',
+            sample_shape,
+        )
+        expected_transitions = pairs.sum(axis=-3)  # (*B, K, K)
+
+        # Warm start: current baseline logits and the mean row of input coefficients.
+        probs = self.dist.probs
+        logits = jnp.log(jnp.maximum(probs, jnp.finfo(probs.dtype).tiny))
+        shared = jnp.mean(self.dist.input_coefficients, axis=-3)  # (*B, K, D_s)
+
+        def fit_one(pairs_i, values_i, logits_i, shared_i):
+            return categorical_fit.transitions_from_pairs(
+                pairs_i,
+                values_i,
+                logits=logits_i,
+                input_coefficients=shared_i,
+                ridge=ridge,
+                optim_params=optim_params,
+            )
+
+        logits, shared = batch.vmap_batch(
+            fit_one,
+            pairs,
+            values,
+            logits,
+            shared,
+            batch_shape=self.batch_shape,
         )
 
-        return batch.broadcast_array(
-            self.dist.probs,
-            (*replicate_shape, ls.max_steps - 1),
-            axis=len(self.batch_shape),
+        # Write the shared coefficients into every previous-state row.
+        fitted = ControlledCategorical(
+            Categorical(jax.nn.softmax(logits, axis=-1)),
+            jnp.broadcast_to(
+                shared[..., None, :, :],
+                self.dist.input_coefficients.shape,
+            ),
         )
+        fitted = filter_valid_batches(
+            fitted,
+            self.dist,
+            expected_transitions,
+        )
+
+        return self._replace(dist=fitted)
+
+    def compute_pair_potentials(self, inputs: Sequences) -> jax.Array:
+        """Construct transition factors `(*B, *R, T-1, K, K)` from known inputs."""
+        batch.split_prefix(
+            inputs.batch_shape,
+            self.batch_shape,
+            name='inputs batch shape',
+        )
+        return self.transition_probs(inputs.select_time(start=1).values)
 
 
 def compute_chain_potentials(
     initial: CategoricalInitial,
     transitions: CategoricalTransitions,
-    ls: LengthsSpec,
+    inputs: Sequences,
 ) -> DiscreteChainPotentials:
-    """Construct categorical initial and homogeneous transition factors."""
+    """Construct categorical initial and input-driven transition factors."""
 
-    initial, ls = batch.cartesian_broadcast(initial, ls)
+    initial, inputs = batch.cartesian_broadcast(initial, inputs)
 
     return DiscreteChainPotentials(
         initial=initial.compute_potential(),
-        pairs=transitions.compute_pair_potentials(ls),
-        lengths=ls.lengths,
+        pairs=transitions.compute_pair_potentials(inputs),
+        lengths=inputs.lengths,
     )
 
 
@@ -266,9 +429,16 @@ def compute_chain_potentials(
 def categorical_from_params(
     initial_probs: jax.Array,  # (K,)
     transition_probs: jax.Array,  # (K, K)
+    *,
+    transition_input_coefficients: jax.Array,  # (K, K, D_s)
+    transition_input_selector: jax.Array,  # (D_s, D_u)
 ) -> tuple[CategoricalInitial, CategoricalTransitions]:
-    """Construct the initial and transition components from probabilities."""
+    """Construct the initial and transition components from stored parameters."""
     return (
         CategoricalInitial(dist=Categorical(probs=initial_probs)),
-        CategoricalTransitions(dist=Categorical(probs=transition_probs)),
+        CategoricalTransitions.from_components(
+            probs=transition_probs,
+            input_coefficients=transition_input_coefficients,
+            input_selector=transition_input_selector,
+        ),
     )

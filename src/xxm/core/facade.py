@@ -13,8 +13,14 @@ import jax.numpy as jnp
 from xxm.core import batch, display
 from xxm.core.affine import Affine
 from xxm.core.batch import Batchable
-from xxm.core.data import Dataset, DatasetCollection, selector_from_channels
+from xxm.core.data import (
+    Dataset,
+    DatasetCollection,
+    Sequences,
+    selector_from_channels,
+)
 from xxm.core.io.hdf5 import PathLike, save_model_params
+from xxm.core.lengths import LengthsSpec
 from xxm.core.optim.loop import Progress
 
 CoreT = typing.TypeVar('CoreT', bound=Batchable)
@@ -43,6 +49,31 @@ def resolve_channels(channels: Channels, data: DatasetCollection) -> jax.Array:
     if isinstance(channels, tuple):
         return selector_from_channels(channels, input_dim, dtype=dtype)
     return jnp.asarray(channels, dtype=dtype)
+
+
+def sampling_inputs(
+    ls: LengthsSpec,
+    inputs: jax.Array | None,
+    *,
+    input_dim: int,
+    dtype: jax.typing.DTypeLike,
+) -> Sequences:
+    """Inputs `(*B, T, D_u)` for sampling; zero-width when the model reads none."""
+
+    if inputs is None:
+        if input_dim != 0:
+            raise ValueError('sampling a model with known inputs requires inputs')
+        values = jnp.empty((*ls.batch_shape, ls.max_steps, 0), dtype=dtype)
+
+    else:
+        values = jnp.asarray(inputs)
+
+    expected = (*ls.batch_shape, ls.max_steps, input_dim)
+
+    if values.shape != expected:
+        raise ValueError(f'inputs must have shape {expected}; got {values.shape}')
+
+    return Sequences.from_padded(values, ls.lengths)
 
 
 # ---------------------------------------------------------------------

@@ -103,6 +103,8 @@ def make_model(facade, sessions=2, input_dim=1, noise='full'):
     categorical = {
         'initial_probs': jnp.array([0.3, 0.7], dtype=jnp.float32),
         'transition_probs': jnp.array([[0.75, 0.25], [0.5, 0.5]], dtype=jnp.float32),
+        'transition_input_coefficients': jnp.zeros((2, 2, 0), dtype=jnp.float32),
+        'transition_input_selector': jnp.zeros((0, input_dim), dtype=jnp.float32),
     }
     if discrete or ar:
         return facade.from_params(HMMParams(**categorical, emissions=tuple(emissions)))

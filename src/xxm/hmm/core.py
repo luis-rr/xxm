@@ -1,4 +1,4 @@
-r"""Homogeneous Hidden Markov models."""
+r"""Hidden Markov models."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ from xxm.core.dists.discrete import DiscreteChainMarginals as Posterior
 from xxm.core.emissions.collection import DiscreteEmissionsCollection
 from xxm.core.emissions.discrete import Emissions
 from xxm.core.latents.discrete import CategoricalInitial, CategoricalTransitions
-from xxm.core.lengths import LengthsSpec
 
 EmissionsT = typing.TypeVar('EmissionsT', bound=Emissions)
 
@@ -26,13 +25,14 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
     r"""
     Hidden Markov Model with discrete latent states.
 
-    $$p(z_{0:T-1}, y_{0:T-1}) =
+    $$p(z_{0:T-1}, y_{0:T-1} \mid u_{1:T-1}) =
     p(z_0)
-    \prod_{t=0}^{T-2} p(z_{t+1}\mid z_t)
+    \prod_{t=1}^{T-1} p(z_t\mid z_{t-1}, u_t)
     \prod_{t=0}^{T-1} p(y_t\mid z_t).$$
 
-    `initial` stores $p(z_0)$, `transitions` stores $p(z_{t+1}\mid z_t)$,
-    and `emissions` stores the state-conditional observation model.
+    `initial` stores $p(z_0)$, `transitions` stores $p(z_t\mid z_{t-1}, u_t)$,
+    and `emissions` stores the state-conditional observation model. Without
+    selected transition inputs, transitions are stationary.
     """
 
     initial: CategoricalInitial
@@ -88,11 +88,11 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
     def sample_states(
         self,
         key: jax.Array,
-        ls: LengthsSpec,
+        inputs: Sequences,
     ) -> Sequences:
-        """Sample padded state trajectories for a batch of requested lengths."""
+        """Sample padded state trajectories on the timeline of known inputs."""
 
-        model, ls = batch.cartesian_broadcast(self, ls)
+        model, inputs = batch.cartesian_broadcast(self, inputs)
 
         key_initial, key_transitions = jax.random.split(key)
 
@@ -103,14 +103,14 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
         return model.transitions.sample(
             key_transitions,
             initial_state,
-            ls,
+            inputs,
         )
 
     def sample(
         self,
         key: jax.Array,
-        ls: LengthsSpec,
         *,
+        inputs: Sequences,
         session: int | None = None,
     ) -> Sample:
         r"""Sample padded state and observation trajectories."""
@@ -119,10 +119,13 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
 
         states = self.sample_states(
             key_states,
-            ls,
+            inputs,
         )
 
-        emissions, ls = batch.cartesian_broadcast(self.emissions.get(session), ls)
+        emissions, inputs = batch.cartesian_broadcast(
+            self.emissions.get(session),
+            inputs,
+        )
 
         observations = emissions.sample(
             key_observations,
@@ -141,9 +144,6 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
     ) -> typing.Self:
         """Fit shared latent parameters and session-specific emissions."""
 
-        if data.input_dim != 0:
-            raise ValueError('stationary HMMs require dataset.input_dim == 0')
-
         expected_batch = (*self.batch_shape, data.partition.total)
         if posterior.batch_shape != expected_batch:
             raise ValueError(
@@ -158,7 +158,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
 
         return type(self)(
             initial=self.initial.fit_params(posterior),
-            transitions=self.transitions.fit_params(posterior),
+            transitions=self.transitions.fit_params(posterior, data.pool_inputs()),
             emissions=self.emissions.fit_params(
                 posterior,
                 data.weighted_observations(),

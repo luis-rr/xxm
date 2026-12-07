@@ -61,7 +61,7 @@ class LatentPotentials(typing.NamedTuple):
             prior=compute_chain_potentials(
                 model.state_initial,
                 model.transitions,
-                data.pool_lengths_spec(),
+                data.pool_inputs(),
             ),
         )
 

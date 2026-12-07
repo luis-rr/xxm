@@ -29,7 +29,7 @@ class Potentials(typing.NamedTuple):
             latent=compute_chain_potentials(
                 model.initial,
                 model.transitions,
-                data.pool_lengths_spec(),
+                data.pool_inputs(),
             ),
             observation=model.emissions.compute_potential(
                 data.weighted_observations(),

@@ -70,6 +70,8 @@ def _slds_gaussian():
         SLDSParams(
             initial_probs=INITIAL_PROBS,
             transition_probs=TRANSITION_PROBS,
+            transition_input_coefficients=jnp.zeros((2, 2, 0)),
+            transition_input_selector=jnp.zeros((0, 0)),
             latent_initial_means=jnp.array([[0.0], [0.5]]),
             latent_initial_covariances=jnp.array([[[1.0]], [[1.0]]]),
             dynamics_coefficients=jnp.array([[[0.8]], [[0.2]]]),
@@ -93,6 +95,8 @@ def _slds_poisson():
         SLDSParams(
             initial_probs=INITIAL_PROBS,
             transition_probs=TRANSITION_PROBS,
+            transition_input_coefficients=jnp.zeros((2, 2, 0)),
+            transition_input_selector=jnp.zeros((0, 0)),
             latent_initial_means=jnp.array([[0.0], [0.5]]),
             latent_initial_covariances=jnp.array([[[1.0]], [[1.0]]]),
             dynamics_coefficients=jnp.array([[[0.8]], [[0.2]]]),

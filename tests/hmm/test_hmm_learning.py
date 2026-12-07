@@ -2,14 +2,16 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from xxm.core.data import Dataset, DatasetCollection, WeightedObservations
+from tests.core.component_batch_helpers import _stationary_transitions
+from xxm.core.data import Dataset, DatasetCollection, Sequences, WeightedObservations
 from xxm.core.dists.discrete import Categorical, DiscreteChainMarginals
 from xxm.core.dists.gaussian import FullGaussian
 from xxm.core.dists.poisson import Poisson
 from xxm.core.emissions.collection import DiscreteEmissionsCollection
 from xxm.core.emissions.discrete import GaussianEmissions, PoissonEmissions
-from xxm.core.latents.discrete import CategoricalInitial, CategoricalTransitions
+from xxm.core.latents.discrete import CategoricalInitial
 from xxm.core.lengths import Lengths
+from xxm.hmm import GaussianHMM, HMMParams
 from xxm.hmm.core import Model
 from xxm.hmm.inference import infer_exact
 from xxm.hmm.learning import em_step
@@ -39,11 +41,15 @@ def test_categorical_fitting_uses_posterior_lengths_for_starts_and_transitions()
         lengths=Lengths(jnp.array([0, 1, 2])),
     )
     initial = CategoricalInitial(Categorical(jnp.array([0.5, 0.5])))
-    transitions = CategoricalTransitions(Categorical(jnp.full((2, 2), 0.5)))
+    transitions = _stationary_transitions(jnp.full((2, 2), 0.5))
     fitted_initial = jax.jit(lambda p: initial.fit_params(p, pseudocount=0))(posterior)
-    fitted_transitions = jax.jit(lambda p: transitions.fit_params(p, pseudocount=0))(
-        posterior
+    inputs = Sequences.from_padded(
+        jnp.empty((*posterior.batch_shape, posterior.max_steps, 0)),
+        posterior.lengths,
     )
+    fitted_transitions = jax.jit(
+        lambda p: transitions.fit_params(p, inputs, pseudocount=0)
+    )(posterior)
     np.testing.assert_allclose(fitted_initial.dist.probs, [0.75, 0.25], atol=ATOL)
     np.testing.assert_allclose(
         fitted_transitions.dist.probs, [[0.2, 0.8], [0.8, 0.2]], atol=ATOL
@@ -115,11 +121,12 @@ def test_m_step_transition_probs():
         pair_marginals,
     )
 
-    transitions = CategoricalTransitions(
-        Categorical(probs=jnp.array([[0.5, 0.5], [0.5, 0.5]]))
-    )
+    transitions = _stationary_transitions(jnp.array([[0.5, 0.5], [0.5, 0.5]]))
 
-    result = transitions.fit_params(posterior)
+    inputs = Sequences.from_padded(
+        jnp.empty((*posterior.batch_shape, posterior.max_steps, 0)), posterior.lengths
+    )
+    result = transitions.fit_params(posterior, inputs)
 
     expected = np.array(
         [
@@ -308,14 +315,12 @@ def test_gaussian_m_step():
 def test_em_step_is_jit_compatible():
     model = Model(
         initial=CategoricalInitial(Categorical(probs=jnp.array([0.5, 0.5]))),
-        transitions=CategoricalTransitions(
-            Categorical(
-                probs=jnp.array(
-                    [
-                        [0.8, 0.2],
-                        [0.2, 0.8],
-                    ]
-                )
+        transitions=_stationary_transitions(
+            jnp.array(
+                [
+                    [0.8, 0.2],
+                    [0.2, 0.8],
+                ]
             )
         ),
         emissions=DiscreteEmissionsCollection(
@@ -370,3 +375,37 @@ def test_em_step_is_jit_compatible():
         eager.objective,
         atol=1e-6,
     )
+
+
+def test_input_driven_transitions_recover_input_effect():
+    num_steps = 2000
+    key_inputs, key_sample, key_init = jax.random.split(jax.random.key(0), 3)
+    inputs = jax.random.normal(key_inputs, (num_steps, 1))
+    # Inputs push towards state 0 and away from state 1; only w_0 - w_1 = 4 is
+    # identifiable, since adding the same vector to every w_j changes nothing.
+    weights = jnp.array([[2.0], [-2.0]])
+    truth = GaussianHMM.from_params(
+        HMMParams(
+            initial_probs=jnp.array([0.5, 0.5]),
+            transition_probs=jnp.array([[0.9, 0.1], [0.1, 0.9]]),
+            transition_input_coefficients=jnp.broadcast_to(weights, (2, 2, 1)),
+            transition_input_selector=jnp.eye(1),
+            emissions=(
+                {
+                    'mean': jnp.array([[0.0], [5.0]]),
+                    'covariance': jnp.full((2, 1, 1), 0.25),
+                },
+            ),
+        )
+    )
+    observations = truth.sample(key_sample, num_steps, inputs=inputs).observations
+    data = DatasetCollection.from_array(observations.get(squeeze=False), inputs=inputs)
+
+    model = GaussianHMM.via_kmeans(
+        key_init, data, num_states=2, transition_channels='all'
+    ).get()
+    fitted = model.fit(data, num_iters=20, progress=False).inferred.model
+
+    order = jnp.argsort(fitted.states().mean[:, 0])
+    estimated = fitted.core.transitions.dist.input_coefficients[0, order, 0]
+    np.testing.assert_allclose(estimated[0] - estimated[1], 4.0, atol=0.5)

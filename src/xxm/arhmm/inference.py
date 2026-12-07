@@ -30,18 +30,13 @@ class Potentials(typing.NamedTuple):
     ) -> typing.Self:
         """Construct latent and observation factors on the compact AR timeline."""
 
-        # TODO: Consider supporting known external inputs as additional regressors in the
-        # AR emission means.
-        if data.input_dim != 0:
-            raise ValueError('AR-HMM does not currently support known external inputs')
-
         if data.num_lags != model.num_lags:
             raise ValueError('Mismatch between data.num_lags and model.num_lags')
 
         latent = compute_chain_potentials(
             model.initial,
             model.transitions,
-            data.pool_lengths_spec(),
+            data.pool_inputs(),
         )
 
         observation = model.emissions.compute_potential(

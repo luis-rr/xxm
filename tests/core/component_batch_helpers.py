@@ -59,6 +59,21 @@ def _categorical(batch):
     return Categorical(jax.nn.softmax(_values(batch + (K,)), axis=-1))
 
 
+def _stationary_transitions(probs):
+    """Input-free transitions from probabilities `(*B, K, K)`."""
+    probs = jnp.asarray(probs)
+    return CategoricalTransitions.from_components(
+        probs=probs,
+        input_coefficients=jnp.zeros((*probs.shape, 0), dtype=probs.dtype),
+        input_selector=jnp.zeros((*probs.shape[:-2], 0, 0), dtype=probs.dtype),
+    )
+
+
+def _transitions(batch):
+    """Input-free transitions with structural batch `batch`."""
+    return _stationary_transitions(_categorical(batch + (K,)).probs)
+
+
 def _discrete_posterior(batch=B, num_steps=T):
     probs = jax.nn.softmax(_values(batch + (num_steps, K)), axis=-1)
     return DiscreteChainMarginals(
@@ -93,7 +108,7 @@ def _component(kind):
     if kind == 'categorical_initial':
         return CategoricalInitial(_categorical(B))
     if kind == 'categorical_transitions':
-        return CategoricalTransitions(_categorical(B + (K,)))
+        return _transitions(B)
     if kind == 'gaussian_initial':
         return GaussianInitial(_gaussian(B))
     if kind == 'gaussian_dynamics':

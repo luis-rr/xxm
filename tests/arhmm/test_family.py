@@ -19,6 +19,8 @@ def core(family):
     params = {
         'initial_probs': jnp.array([0.6, 0.4]),
         'transition_probs': jnp.array([[0.8, 0.2], [0.3, 0.7]]),
+        'transition_input_coefficients': jnp.zeros((2, 2, 0)),
+        'transition_input_selector': jnp.zeros((0, 0)),
     }
     coefficients = jnp.array([[[[0.2], [-0.1]]], [[[0.1], [0.15]]]])
     bias = jnp.array([[0.1], [-0.2]])

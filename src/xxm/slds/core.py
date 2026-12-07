@@ -16,7 +16,7 @@ from xxm.core.emissions.continuous import EmissionsT
 from xxm.core.latents.discrete import CategoricalInitial, CategoricalTransitions
 from xxm.core.latents.gaussian import StateConditionedGaussian
 from xxm.core.latents.switching import GaussianLinearSwitchingDynamics
-from xxm.core.lengths import Lengths, LengthsSpec
+from xxm.core.lengths import Lengths
 
 
 class Sample(typing.NamedTuple):
@@ -158,6 +158,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
             ),
             transitions=self.transitions.fit_params(
                 posterior.discrete,
+                data.pool_inputs(),
             ),
             latent_initial=self.latent_initial.fit_params(
                 posterior.discrete,
@@ -184,7 +185,6 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
         """Sample aligned switching states, latents, and observations."""
 
         model, inputs = batch.cartesian_broadcast(self, inputs)
-        ls = LengthsSpec(inputs.lengths, inputs.max_steps)
 
         (
             key_state_initial,
@@ -196,7 +196,7 @@ class Model(typing.NamedTuple, typing.Generic[EmissionsT]):
 
         initial_state = model.state_initial.sample(key_state_initial)
 
-        states = model.transitions.sample(key_states, initial_state, ls)
+        states = model.transitions.sample(key_states, initial_state, inputs)
 
         initial_latent = model.latent_initial.sample(
             key_latent_initial, states.values[..., 0]

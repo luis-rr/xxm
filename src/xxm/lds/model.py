@@ -66,27 +66,6 @@ _fit_laplace_em_jit = jax.jit(
 _elbo_jit = jax.jit(elbo)
 
 
-def _sampling_inputs(
-    model: Model,
-    ls: LengthsSpec,
-    inputs: jax.Array | None,
-) -> Sequences:
-
-    if inputs is not None:
-        values = jnp.asarray(inputs)
-    else:
-        if model.dynamics.input_dim != 0:
-            raise ValueError('controlled LDS sampling requires explicit inputs')
-        values = jnp.empty(
-            (*ls.batch_shape, ls.max_steps, 0),
-            dtype=model.dynamics.dist.bias.dtype,
-        )
-    expected = (*ls.batch_shape, ls.max_steps, model.dynamics.input_dim)
-    if values.shape != expected:
-        raise ValueError(f'inputs must have shape {expected}; got {values.shape}')
-    return Sequences.from_padded(values, ls.lengths)
-
-
 def _conditioned_dynamics(
     model: Model,
     inputs: jax.Array | None,
@@ -213,7 +192,12 @@ class LDS(_facade.AlignableFacade[Model[EmissionsT]], typing.Generic[EmissionsT]
         r"""Sample latent states and observations."""
 
         ls = LengthsSpec.from_steps(steps, min_length=1)
-        input_sequences = _sampling_inputs(self.core, ls, inputs)
+        input_sequences = _facade.sampling_inputs(
+            ls,
+            inputs,
+            input_dim=self.core.dynamics.input_dim,
+            dtype=self.core.dynamics.dist.dtype,
+        )
 
         return self.core.sample(key, inputs=input_sequences, session=session)
 

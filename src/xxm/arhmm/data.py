@@ -305,12 +305,9 @@ class ARDatasetCollection(typing.NamedTuple):
         """Common compact AR horizon, R = T - L."""
         return self.datasets[0].max_steps
 
-    def pool_lengths_spec(self) -> LengthsSpec:
-        """Pool compact AR lengths across sessions."""
-        return LengthsSpec(
-            lengths=batch.concatenate(tuple(data.lengths for data in self.datasets)),
-            max_steps=self.max_steps,
-        )
+    def pool_inputs(self) -> Sequences:
+        """Pool inputs on the compact AR timeline across sessions."""
+        return batch.concatenate([data.inputs for data in self.datasets])
 
     @property
     def dtype(self) -> jnp.dtype:

@@ -90,7 +90,10 @@ class ARHMM(
     Autoregressive HMM facade shared by all conditional emission types.
 
     $$z_0\sim\operatorname{Categorical}(\pi),\qquad
-    p(z_{s+1}=j\mid z_s=i)=P(i,j).$$
+    p(z_s=j\mid z_{s-1}=i, u_s)=\operatorname{softmax}_j(\log P_{ij} + w_{ij}\cdot G u_s).$$
+
+    The fixed selector $G$ picks the input channels driving the transitions;
+    with none, transitions are stationary.
 
     For inference on $T$ observations, $s=0,\ldots,T-L-1$ is the compact
     posterior index: `posterior.state_probs[s]` corresponds to `observations[L+s]`.
@@ -159,6 +162,10 @@ class ARHMM(
         return {
             'initial_probs': self.core.initial.dist.probs,
             'transition_probs': self.core.transitions.dist.probs,
+            'transition_input_coefficients': (
+                self.core.transitions.dist.input_coefficients
+            ),
+            'transition_input_selector': self.core.transitions.input_selector,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
             ),
@@ -192,7 +199,10 @@ class ARHMM(
         serve as fixed conditioning history.
         """
         initial, transitions = categorical_from_params(
-            params['initial_probs'], params['transition_probs']
+            params['initial_probs'],
+            params['transition_probs'],
+            transition_input_coefficients=params['transition_input_coefficients'],
+            transition_input_selector=params['transition_input_selector'],
         )
 
         return cls(
@@ -213,19 +223,34 @@ class ARHMM(
         steps: LengthsLike,
         *,
         initial_history: jax.Array | None = None,
+        inputs: jax.Array | None = None,
         session: int | None = None,
     ) -> Sample:
-        """Sample states and observations, optionally continuing a history."""
+        """Sample states and observations, optionally continuing a history.
+
+        Known `inputs` share the timeline of the sampled states.
+        """
 
         ls = LengthsSpec.from_steps(steps, min_length=1)
+        transitions = self.core.transitions
+        input_sequences = _facade.sampling_inputs(
+            ls,
+            inputs,
+            input_dim=transitions.input_dim,
+            dtype=transitions.dist.dtype,
+        )
 
         if initial_history is None:
-            return self.core.sample(key, ls, session=session)
+            return self.core.sample(
+                key,
+                inputs=input_sequences,
+                session=session,
+            )
 
         return self.core.sample_continuation(
             key,
-            ls,
             _sampling_history(self.core, ls.lengths, initial_history, session),
+            inputs=input_sequences,
             session=session,
         )
 
@@ -346,12 +371,13 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
         *,
         num_states: int,
         num_lags: int = 1,
+        transition_channels: _facade.Channels = 'none',
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
         covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
         noise: CovarianceType = 'diagonal',
     ) -> GaussianARHMMCollection:
         """Initialize an independent model for every session with K-means."""
-
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         return GaussianARHMMCollection.from_datasets(
             key=key,
             data=data,
@@ -360,6 +386,7 @@ class GaussianARHMM(ARHMM[LinearGaussian]):
                     session_key,
                     ARDataset.from_dataset(dataset, num_lags),
                     num_states,
+                    transition_selector=transition_selector,
                     self_transition_prob=self_transition_prob,
                     covariance_floor=covariance_floor,
                     noise=noise,
@@ -429,10 +456,11 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
         *,
         num_states: int,
         num_lags: int = 1,
+        transition_channels: _facade.Channels = 'none',
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
     ) -> PoissonARHMMCollection:
         """Initialize an independent model for every session with K-means."""
-
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         return PoissonARHMMCollection.from_datasets(
             key=key,
             data=data,
@@ -441,6 +469,7 @@ class PoissonARHMM(ARHMM[LinearPoisson]):
                     session_key,
                     ARDataset.from_dataset(dataset, num_lags),
                     num_states,
+                    transition_selector=transition_selector,
                     self_transition_prob=self_transition_prob,
                 )
             ),

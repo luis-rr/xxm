@@ -84,6 +84,90 @@ class Categorical(typing.NamedTuple):
         return batch.move_axis(self, source, destination)
 
 
+class ControlledCategorical(typing.NamedTuple):
+    r"""Categorical distribution with known inputs.
+
+    $$p(z=k \mid w) = \operatorname{softmax}_k(\log \pi_k + d_k \cdot w).$$
+
+    `dist` holds the baseline probabilities $\pi$, reached at $w = 0$, and
+    `input_coefficients` holds one row $d_k$ per category. Zero-width
+    coefficients mean no known inputs. Leading dimensions are batch dimensions,
+    shared across all attributes.
+    """
+
+    dist: Categorical
+    input_coefficients: jax.Array  # (..., K, I_w)
+
+    @property
+    def batch_shape(self) -> tuple[int, ...]:
+        """Batch shape."""
+        return self.dist.batch_shape
+
+    @property
+    def num_categories(self) -> int:
+        """Number of categories."""
+        return self.dist.num_categories
+
+    @property
+    def input_dim(self) -> int:
+        """Dimension of the known inputs $w$."""
+        return self.input_coefficients.shape[-1]
+
+    @property
+    def probs(self) -> jax.Array:  # (..., K)
+        r"""Baseline probabilities $\pi$."""
+        return self.dist.probs
+
+    @property
+    def dtype(self) -> jnp.dtype:
+        """Data type."""
+        return jnp.result_type(self.dist.probs, self.input_coefficients)
+
+    def select(self, index: batch.SelT) -> typing.Self:
+        """Index only batch dimensions, retaining this object type."""
+        return batch.select(self, index)
+
+    def broadcast(self, shape, axis: int = 0) -> typing.Self:
+        """Insert replicated batch dimensions at `axis`."""
+        return batch.broadcast(self, shape, axis=axis)
+
+    def squeeze(self, axis=None) -> typing.Self:
+        """Remove singleton batch dimensions."""
+        return batch.squeeze(self, axis=axis)
+
+    def permute(self, permutation, axis: int = 0) -> typing.Self:
+        """Reorder entries along a batch axis."""
+        return batch.permute(self, permutation, axis=axis)
+
+    def move_axis(self, source: int, destination: int) -> typing.Self:
+        """Move one batch axis to another position."""
+        return batch.move_axis(self, source, destination)
+
+    def permute_categories(self, permutation: jax.Array) -> typing.Self:
+        """Relabel categories by permutation."""
+        return type(self)(
+            self.dist.permute_categories(permutation),
+            self.input_coefficients[..., permutation, :],
+        )
+
+    def conditional(
+        self,
+        inputs: jax.Array,  # (*B, *Q, I_w)
+    ) -> Categorical:  # (*B, *Q)
+        """Condition on known inputs.
+
+        Query axes of `inputs` become batch axes of the returned distribution.
+        """
+        probs = batch.align_array(self.dist.probs, self.batch_shape, inputs.shape[:-1])
+        offsets = batch.multiply_matvec(
+            self.input_coefficients,
+            inputs,
+            self.batch_shape,
+        )
+
+        return Categorical(jax.nn.softmax(jnp.log(probs) + offsets, axis=-1))
+
+
 class DiscreteChainMarginals(typing.NamedTuple):
     r"""
     Marginals of the normalized finite-state chain distribution.

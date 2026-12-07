@@ -54,11 +54,12 @@ class HMM(_facade.PermutableFacade[Model[EmissionT]], typing.Generic[EmissionT])
     r"""Hidden Markov model facade shared by all emission types.
 
     $$z_0\sim\operatorname{Categorical}(\pi),\qquad
-    p(z_{t+1}=j\mid z_t=i)=P(i,j).$$
+    p(z_t=j\mid z_{t-1}=i, u_t)=\operatorname{softmax}_j(\log P_{ij} + w_{ij}\cdot G u_t).$$
 
     `core.initial.dist.probs` stores $\pi$ and `core.transitions.dist.probs`
-    stores $P$. Emission-specific facades bind the emission type and its
-    initialization.
+    stores $P$. The fixed selector $G$ picks the input channels driving the
+    transitions; with none, transitions are stationary. Emission-specific
+    facades bind the emission type and its initialization.
     """
 
     def observation_dim(self, session: int | None = None) -> int:
@@ -79,6 +80,10 @@ class HMM(_facade.PermutableFacade[Model[EmissionT]], typing.Generic[EmissionT])
         return {
             'initial_probs': self.core.initial.dist.probs,
             'transition_probs': self.core.transitions.dist.probs,
+            'transition_input_coefficients': (
+                self.core.transitions.dist.input_coefficients
+            ),
+            'transition_input_selector': self.core.transitions.input_selector,
             'emissions': tuple(
                 self._emissions_to_params(e) for e in self.core.emissions.emissions
             ),
@@ -104,7 +109,10 @@ class HMM(_facade.PermutableFacade[Model[EmissionT]], typing.Generic[EmissionT])
     def from_params(cls, params: HMMParams) -> typing.Self:
         r"""Construct a model from its parameters."""
         initial, transitions = categorical_from_params(
-            params['initial_probs'], params['transition_probs']
+            params['initial_probs'],
+            params['transition_probs'],
+            transition_input_coefficients=params['transition_input_coefficients'],
+            transition_input_selector=params['transition_input_selector'],
         )
 
         return cls(
@@ -124,11 +132,24 @@ class HMM(_facade.PermutableFacade[Model[EmissionT]], typing.Generic[EmissionT])
         key: jax.Array,
         steps: LengthsLike,
         *,
+        inputs: jax.Array | None = None,
         session: int | None = None,
     ) -> Sample:
         r"""Sample state and observation sequences with requested lengths."""
         ls = LengthsSpec.from_steps(steps, min_length=1)
-        return self.core.sample(key, ls=ls, session=session)
+        transitions = self.core.transitions
+        input_sequences = _facade.sampling_inputs(
+            ls,
+            inputs,
+            input_dim=transitions.input_dim,
+            dtype=transitions.dist.dtype,
+        )
+
+        return self.core.sample(
+            key,
+            inputs=input_sequences,
+            session=session,
+        )
 
     def infer(self, data: DatasetCollection) -> Inferred[typing.Self]:
         """Infer states for all Dataset sequences and retain their source structure."""
@@ -199,11 +220,12 @@ class GaussianHMM(HMM[GaussianEmissions]):
         data: DatasetCollection,
         num_states: int,
         *,
+        transition_channels: _facade.Channels = 'none',
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
         noise: CovarianceType = 'diagonal',
     ) -> GaussianHMMCollection:
         """Initialize an independent HMM for every session with weighted K-means."""
-
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         return GaussianHMMCollection.from_datasets(
             key=key,
             data=data,
@@ -212,6 +234,7 @@ class GaussianHMM(HMM[GaussianEmissions]):
                     session_key,
                     dataset,
                     num_states,
+                    transition_selector=transition_selector,
                     self_transition_prob=self_transition_prob,
                     noise=noise,
                 )
@@ -250,10 +273,11 @@ class PoissonHMM(HMM[PoissonEmissions]):
         data: DatasetCollection,
         num_states: int,
         *,
+        transition_channels: _facade.Channels = 'none',
         self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
     ) -> PoissonHMMCollection:
         """Initialize an independent HMM for every session with weighted K-means."""
-
+        transition_selector = _facade.resolve_channels(transition_channels, data)
         return PoissonHMMCollection.from_datasets(
             key=key,
             data=data,
@@ -262,6 +286,7 @@ class PoissonHMM(HMM[PoissonEmissions]):
                     session_key,
                     dataset,
                     num_states,
+                    transition_selector=transition_selector,
                     self_transition_prob=self_transition_prob,
                 )
             ),

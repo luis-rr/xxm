@@ -15,7 +15,6 @@ from xxm.core.latents.discrete import (
     CategoricalInitial,
     CategoricalTransitions,
 )
-from xxm.core.lengths import LengthsSpec
 
 from .data import ARDatasetCollection
 from .emissions import AREmissionsCollection, ConditionalDistT
@@ -108,10 +107,11 @@ class Model(
     def sample_states(
         self,
         key: jax.Array,
-        ls: LengthsSpec,
+        inputs: Sequences,
     ) -> Sequences:
+        """Sample state trajectories on the timeline of known inputs."""
 
-        model, lengths = batch.cartesian_broadcast(self, ls)
+        model, inputs = batch.cartesian_broadcast(self, inputs)
 
         key_initial, key_transitions = jax.random.split(key)
 
@@ -122,14 +122,14 @@ class Model(
         return model.transitions.sample(
             key_transitions,
             initial_state,
-            lengths,
+            inputs,
         )
 
     def sample(
         self,
         key: jax.Array,
-        ls: LengthsSpec,
         *,
+        inputs: Sequences,
         session: int | None = None,
     ) -> Sample:
 
@@ -137,10 +137,12 @@ class Model(
 
         states = self.sample_states(
             key_states,
-            ls,
+            inputs,
         )
 
-        emissions, ls = batch.cartesian_broadcast(self.emissions.get(session), ls)
+        emissions, inputs = batch.cartesian_broadcast(
+            self.emissions.get(session), inputs
+        )
 
         observations = emissions.sample(key_observations, states)
 
@@ -152,9 +154,9 @@ class Model(
     def sample_continuation(
         self,
         key: jax.Array,
-        ls: LengthsSpec,
         initial_history: jax.Array,
         *,
+        inputs: Sequences,
         session: int | None = None,
     ) -> Sample:
 
@@ -162,10 +164,12 @@ class Model(
 
         states = self.sample_states(
             key_states,
-            ls,
+            inputs,
         )
 
-        emissions, ls = batch.cartesian_broadcast(self.emissions.get(session), ls)
+        emissions, inputs = batch.cartesian_broadcast(
+            self.emissions.get(session), inputs
+        )
 
         initial_history = batch.broadcast_array(
             initial_history,
@@ -191,9 +195,6 @@ class Model(
     ) -> typing.Self:
         """Fit shared latent parameters and session-specific AR emissions."""
 
-        if data.input_dim != 0:
-            raise ValueError('AR-HMM does not currently support known external inputs')
-
         if data.num_lags != self.num_lags:
             raise ValueError('Mismatch between data.num_lags and model.num_lags')
 
@@ -211,7 +212,7 @@ class Model(
 
         return type(self)(
             initial=self.initial.fit_params(posterior),
-            transitions=self.transitions.fit_params(posterior),
+            transitions=self.transitions.fit_params(posterior, data.pool_inputs()),
             emissions=self.emissions.fit_params(
                 posterior,
                 data.weighted_observations(),

@@ -29,9 +29,6 @@ EmissionT = typing.TypeVar(
 
 
 def _validate_inputs(data: Dataset, num_states: int):
-    if data.input_dim != 0:
-        raise ValueError('stationary HMMs require data.input_dim == 0')
-
     if num_states < 1:
         raise ValueError('num_states must be positive')
 
@@ -79,9 +76,14 @@ def init_from_emissions(
     num_states: int,
     dtype: jnp.dtype,
     *,
+    transition_selector: jax.Array,
     self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
 ) -> Model[EmissionT]:
-    """Attach emissions to uniform initial and sticky transition probabilities."""
+    """Attach emissions to uniform initial and sticky transition probabilities.
+
+    `transition_selector` `(D_s, D_u)` picks the inputs driving the transitions;
+    their coefficients start at zero.
+    """
     if num_states == 1:
         transition_probs = jnp.array(
             [[1.0]],
@@ -109,7 +111,14 @@ def init_from_emissions(
 
     return Model(
         initial=CategoricalInitial(Categorical(probs=initial_probs)),
-        transitions=CategoricalTransitions(Categorical(probs=transition_probs)),
+        transitions=CategoricalTransitions.from_components(
+            probs=transition_probs,
+            input_coefficients=jnp.zeros(
+                (num_states, num_states, transition_selector.shape[-2]),
+                dtype=dtype,
+            ),
+            input_selector=transition_selector,
+        ),
         emissions=emissions,
     )
 
@@ -119,6 +128,7 @@ def init_gaussian_via_kmeans(
     data: Dataset,
     num_states: int,
     *,
+    transition_selector: jax.Array,
     self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
     covariance_floor: float = gaussian_fit.DEFAULT_COV_FLOOR_INIT,
     noise: CovarianceType,
@@ -137,6 +147,7 @@ def init_gaussian_via_kmeans(
         DiscreteEmissionsCollection.from_single(emissions),
         num_states,
         jnp.result_type(observations, jnp.float32),
+        transition_selector=transition_selector,
         self_transition_prob=self_transition_prob,
     )
 
@@ -146,6 +157,7 @@ def init_poisson_via_kmeans(
     data: Dataset,
     num_states: int,
     *,
+    transition_selector: jax.Array,
     self_transition_prob: float = DEFAULT_SELF_TRANSITION_PROB,
 ) -> Model[PoissonEmissions]:
     """Initialize a Poisson HMM with weighted K-means."""
@@ -160,5 +172,6 @@ def init_poisson_via_kmeans(
         DiscreteEmissionsCollection.from_single(emissions),
         num_states,
         jnp.result_type(observations, jnp.float32),
+        transition_selector=transition_selector,
         self_transition_prob=self_transition_prob,
     )

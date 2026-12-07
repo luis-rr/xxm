@@ -2,6 +2,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.data import Dataset, DatasetCollection, WeightedObservations
 from xxm.core.dists.discrete import Categorical
 from xxm.core.dists.gaussian import (
@@ -15,7 +16,6 @@ from xxm.core.inference.chains.discrete import DiscreteChain
 from xxm.core.inference.chains.gaussian import GaussianChain
 from xxm.core.latents.discrete import (
     CategoricalInitial,
-    CategoricalTransitions,
 )
 from xxm.core.latents.gaussian import StateConditionedGaussian
 from xxm.core.lengths import Lengths
@@ -45,11 +45,7 @@ def _single_state_model() -> Model:
                 probs=jnp.array([1.0]),
             )
         ),
-        transitions=CategoricalTransitions(
-            dist=Categorical(
-                probs=jnp.array([[1.0]]),
-            )
-        ),
+        transitions=_stationary_transitions(jnp.array([[1.0]])),
         latent_initial=StateConditionedGaussian(
             dist=FullGaussian.from_moments(jnp.array([[0.0]]), jnp.array([[[1.0]]])),
         ),
@@ -75,14 +71,12 @@ def _two_state_model() -> Model:
                 probs=jnp.array([0.7, 0.3]),
             )
         ),
-        transitions=CategoricalTransitions(
-            dist=Categorical(
-                probs=jnp.array(
-                    [
-                        [0.9, 0.1],
-                        [0.2, 0.8],
-                    ]
-                )
+        transitions=_stationary_transitions(
+            jnp.array(
+                [
+                    [0.9, 0.1],
+                    [0.2, 0.8],
+                ]
             )
         ),
         latent_initial=StateConditionedGaussian(

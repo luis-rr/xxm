@@ -21,13 +21,13 @@ from tests.core.component_batch_helpers import (
     _continuous_posterior,
     _discrete_posterior,
     _gaussian,
+    _transitions,
 )
 from xxm.core.data import Sequences
 from xxm.core.dists.gaussian import FullGaussian, GaussianChainMarginals
 from xxm.core.inference.chains.discrete import DiscreteChain
 from xxm.core.latents.discrete import (
     CategoricalInitial,
-    CategoricalTransitions,
     compute_chain_potentials,
 )
 from xxm.core.latents.gaussian import (
@@ -35,7 +35,7 @@ from xxm.core.latents.gaussian import (
     GaussianLinearDynamics,
     StateConditionedGaussian,
 )
-from xxm.core.lengths import Lengths, LengthsSpec
+from xxm.core.lengths import Lengths
 
 
 @pytest.fixture
@@ -46,15 +46,19 @@ def component(kind):
 @pytest.mark.parametrize('query_shape', [(), (T,), (2, T)])
 def test_aligned_state_selection_matches_manual_rows(query_shape):
     states = jnp.arange(math.prod(B + query_shape)).reshape(B + query_shape) % K
-    transitions = CategoricalTransitions(_categorical(B + (K,)))
+    transitions = _transitions(B)
     gaussian = StateConditionedGaussian(_gaussian(B + (K,)))
-    selected_probs = transitions.conditional(states)
+    inputs = jnp.zeros(B + query_shape + (0,), dtype=jnp.float32)
+    selected_probs = transitions.conditional(states, inputs)
     selected_gaussian = gaussian.conditional(states)
     assert selected_probs.batch_shape == B + query_shape
     assert selected_gaussian.batch_shape == B + query_shape
     for i, j in np.ndindex(B):
-        np.testing.assert_array_equal(
-            selected_probs.probs[i, j], transitions.dist.probs[i, j, states[i, j]]
+        # Transition rows go through softmax(log P), equal to P up to rounding.
+        np.testing.assert_allclose(
+            selected_probs.probs[i, j],
+            transitions.dist.probs[i, j, states[i, j]],
+            rtol=1e-6,
         )
         np.testing.assert_array_equal(
             selected_gaussian.mean[i, j], gaussian.dist.mean[i, j, states[i, j]]
@@ -75,35 +79,44 @@ def test_discrete_latent_fit_and_sampling():
     # Multi-axis structural semantics are covered above. Fitting only needs a
     # non-scalar batch to verify independent parameter updates.
     initial = CategoricalInitial(_categorical(B)).select(FIT_SELECTION)
-    transitions = CategoricalTransitions(_categorical(B + (K,))).select(FIT_SELECTION)
+    transitions = _transitions(B).select(FIT_SELECTION)
     posterior = _discrete_posterior().select(FIT_SELECTION)
-    for component in (initial, transitions):
-        fitted = component.fit_params(posterior)
+    pooled_inputs = Sequences.from_padded(
+        jnp.empty((T, 0), dtype=jnp.float32), Lengths.full((), T)
+    )
+    fits = (
+        (initial, lambda model, q: model.fit_params(q)),
+        (transitions, lambda model, q: model.fit_params(q, pooled_inputs)),
+    )
+    for component, fit in fits:
+        fitted = fit(component, posterior)
         assert fitted.batch_shape == FIT_B
         for index in FIT_INDICES:
             _assert_tree_close(
                 fitted.select(index),
-                component.select(index).fit_params(posterior.select(index)),
+                fit(component.select(index), posterior.select(index)),
             )
     states = initial.sample(jax.random.key(0))
     assert states.shape == FIT_B
-    ls = LengthsSpec(Lengths.full(FIT_B, T), T)
-    trajectory = transitions.sample(jax.random.key(1), states, ls)
+    inputs = Sequences.from_padded(
+        jnp.empty(FIT_B + (T, 0), dtype=jnp.float32), Lengths.full(FIT_B, T)
+    )
+    trajectory = transitions.sample(jax.random.key(1), states, inputs)
     assert trajectory.values.shape == FIT_B + (T,)
     assert trajectory.event_shape == ()
-    np.testing.assert_array_equal(trajectory.lengths.values, ls.lengths.values)
+    np.testing.assert_array_equal(trajectory.lengths.values, inputs.lengths.values)
     np.testing.assert_array_equal(trajectory.values[..., 0], states)
     assert bool(jnp.all((trajectory.values >= 0) & (trajectory.values < K)))
-    one_step = LengthsSpec(Lengths.full(FIT_B, 1), 1)
+    one_step = Sequences.from_padded(
+        jnp.empty(FIT_B + (1, 0), dtype=jnp.float32), Lengths.full(FIT_B, 1)
+    )
     short_trajectory = transitions.sample(jax.random.key(1), states, one_step)
     assert short_trajectory.values.shape == FIT_B + (1,)
     np.testing.assert_array_equal(
         short_trajectory.lengths.values, one_step.lengths.values
     )
     chain = DiscreteChain.from_potentials(
-        compute_chain_potentials(
-            initial, transitions, LengthsSpec(Lengths.full((), T), T)
-        )
+        compute_chain_potentials(initial, transitions, pooled_inputs)
     )
     assert chain.transition_probs.shape == FIT_B + (T - 1, K, K)
     assert chain.state_log_potentials.shape == FIT_B + (T, K)

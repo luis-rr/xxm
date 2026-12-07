@@ -1,6 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
 
+from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.affine import Affine
 from xxm.core.dists.discrete import Categorical
 from xxm.core.dists.gaussian import (
@@ -12,7 +13,6 @@ from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import GaussianEmissions
 from xxm.core.latents.discrete import (
     CategoricalInitial,
-    CategoricalTransitions,
 )
 from xxm.core.latents.gaussian import StateConditionedGaussian
 from xxm.slds.core import GaussianLinearSwitchingDynamics, Model
@@ -25,14 +25,12 @@ def _make_model() -> Model:
                 probs=jnp.array([0.7, 0.3]),
             )
         ),
-        transitions=CategoricalTransitions(
-            dist=Categorical(
-                probs=jnp.array(
-                    [
-                        [0.9, 0.1],
-                        [0.2, 0.8],
-                    ]
-                )
+        transitions=_stationary_transitions(
+            jnp.array(
+                [
+                    [0.9, 0.1],
+                    [0.2, 0.8],
+                ]
             )
         ),
         latent_initial=StateConditionedGaussian(

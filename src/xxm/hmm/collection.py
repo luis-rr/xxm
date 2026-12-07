@@ -225,6 +225,7 @@ def collection_align(
     num_restarts: int | None = 10,
 ) -> jax.Array:
     """Align independently inferred HMM sessions."""
+    # TODO: consider input-aware alignment for input-driven transitions.
 
     if num_restarts is None:
         search_permutation = _search_exhaustive
@@ -251,7 +252,13 @@ def collection_compose(
     models: tuple[Model[EmissionsT], ...],
     posteriors: tuple[Posterior, ...],
 ) -> Model[EmissionsT]:
-    """Compose already-aligned HMMs by pooling Markov sufficient statistics."""
+    """Compose already-aligned HMMs by pooling Markov sufficient statistics.
+
+    Pooled counts estimate stationary transitions, so transition input
+    coefficients restart at zero for the joint fit.
+    """
+    # TODO: refit input-driven transitions from the pooled posteriors and inputs
+    # instead of resetting their coefficients.
 
     if not models:
         raise ValueError('At least one model is required')
@@ -299,7 +306,10 @@ def collection_compose(
     return Model(
         initial=initial._replace(dist=fitted_initial._replace(probs=initial_probs)),
         transitions=transitions._replace(
-            dist=fitted_transitions._replace(probs=transition_probs)
+            dist=transitions.dist._replace(
+                dist=fitted_transitions._replace(probs=transition_probs),
+                input_coefficients=jnp.zeros_like(transitions.dist.input_coefficients),
+            )
         ),
         emissions=DiscreteEmissionsCollection(
             tuple(model.emissions.get() for model in models)

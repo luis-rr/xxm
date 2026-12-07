@@ -15,6 +15,8 @@ from xxm.core.dists.io import (
 class HMMParams(TypedDict):
     initial_probs: jax.Array
     transition_probs: jax.Array
+    transition_input_coefficients: jax.Array
+    transition_input_selector: jax.Array
     emissions: tuple[
         GaussianParams | PoissonParams | LinearGaussianParams | LinearPoissonParams, ...
     ]

@@ -1,6 +1,7 @@
 import jax.numpy as jnp
 import numpy as np
 
+from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.data import Dataset, DatasetCollection, Sequences
 from xxm.core.dists.discrete import Categorical, DiscreteChainMarginals
 from xxm.core.dists.gaussian import (
@@ -15,7 +16,6 @@ from xxm.core.emissions.continuous import GaussianEmissions
 from xxm.core.inference import InferenceState
 from xxm.core.latents.discrete import (
     CategoricalInitial,
-    CategoricalTransitions,
 )
 from xxm.core.latents.gaussian import StateConditionedGaussian
 from xxm.core.lengths import Lengths
@@ -93,11 +93,7 @@ def _model() -> Model:
                 probs=jnp.array([1.0]),
             )
         ),
-        transitions=CategoricalTransitions(
-            dist=Categorical(
-                probs=jnp.array([[1.0]]),
-            )
-        ),
+        transitions=_stationary_transitions(jnp.array([[1.0]])),
         latent_initial=StateConditionedGaussian(
             dist=FullGaussian.from_moments(jnp.array([[7.0]]), jnp.array([[[2.0]]]))
         ),

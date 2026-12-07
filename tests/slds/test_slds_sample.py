@@ -2,6 +2,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from tests.core.component_batch_helpers import _stationary_transitions
 from xxm.core.data import Sequences
 from xxm.core.dists.discrete import Categorical
 from xxm.core.dists.gaussian import (
@@ -13,9 +14,7 @@ from xxm.core.emissions.collection import ContinuousEmissionsCollection
 from xxm.core.emissions.continuous import GaussianEmissions
 from xxm.core.latents.discrete import (
     CategoricalInitial,
-    CategoricalTransitions,
 )
-from xxm.core.lengths import LengthsSpec
 from xxm.slds.core import (
     GaussianLinearSwitchingDynamics,
     Model,
@@ -24,21 +23,19 @@ from xxm.slds.core import (
 
 
 def test_categorical_transitions_sample_includes_initial():
-    transitions = CategoricalTransitions(
-        dist=Categorical(
-            probs=jnp.array(
-                [
-                    [0.0, 1.0],
-                    [0.0, 1.0],
-                ]
-            )
+    transitions = _stationary_transitions(
+        jnp.array(
+            [
+                [0.0, 1.0],
+                [0.0, 1.0],
+            ]
         )
     )
 
     states = transitions.sample(
         jax.random.key(0),
         initial_state=jnp.array(0),
-        ls=LengthsSpec.from_steps(4),
+        inputs=Sequences.from_array(jnp.empty((4, 0))),
     )
 
     np.testing.assert_array_equal(
@@ -54,14 +51,12 @@ def _make_model() -> Model:
         )
     )
 
-    transitions = CategoricalTransitions(
-        dist=Categorical(
-            probs=jnp.array(
-                [
-                    [0.0, 1.0],
-                    [0.0, 1.0],
-                ]
-            )
+    transitions = _stationary_transitions(
+        jnp.array(
+            [
+                [0.0, 1.0],
+                [0.0, 1.0],
+            ]
         )
     )
 
