@@ -49,10 +49,6 @@ class CategoricalInitial(batch.Batched):
         if posterior.num_states != self.num_states:
             raise ValueError('posterior and initial distribution must share states')
 
-        replicate_shape = batch.split_prefix(
-            posterior.batch_shape, self.batch_shape, name='posterior batch shape'
-        )
-
         starts = batch.pool_samples(
             jnp.where(
                 posterior.lengths.values[..., None] > 0,
@@ -60,7 +56,7 @@ class CategoricalInitial(batch.Batched):
                 0,
             ),
             self.batch_shape,
-            replicate_shape,
+            posterior.batch_shape,
         )
         counts = jnp.sum(starts, axis=-2)
         fitted = categorical_fit.from_counts(counts, pseudocount=pseudocount)
@@ -234,17 +230,9 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         transition_lengths = posterior.lengths.transitions()
         pairs = transition_lengths.clear(pairs)
 
-        replicate_shape = batch.split_prefix(
-            posterior.batch_shape,
-            self.batch_shape,
-            name='posterior batch shape',
-        )
-        sample_shape = (*replicate_shape, posterior.max_steps - 1)
-
         if self.selected_dim == 0:
             return self._fit_stationary(
                 pairs,
-                sample_shape,
                 pseudocount=pseudocount,
             )
 
@@ -260,7 +248,6 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
             return self._fit_input_driven(
                 pairs,
                 values,
-                sample_shape,
                 ridge=ridge,
                 optim_params=optim_params,
             )
@@ -268,12 +255,11 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
     def _fit_stationary(
         self,
         pairs: jax.Array,  # (*B, *R, T-1, K, K)
-        sample_shape: tuple[int, ...],
         *,
         pseudocount: float,
     ) -> typing.Self:
         """Closed-form fit from pooled transition counts."""
-        samples = batch.pool_samples(pairs, self.batch_shape, sample_shape)
+        samples = batch.pool_samples(pairs, self.batch_shape, pairs.shape[:-2])
         expected_transitions = samples.sum(axis=-3)  # (*B, K, K)
 
         fitted = categorical_fit.from_counts(
@@ -292,7 +278,6 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         self,
         pairs: jax.Array,  # (*B, *R, T-1, K, K)
         values: jax.Array,  # (*B, *R, T-1, D_s)
-        sample_shape: tuple[int, ...],
         *,
         ridge: float,
         optim_params: OptimParams,
@@ -301,7 +286,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         pairs, values = batch.pool_samples(
             (pairs, values),
             self.batch_shape,
-            sample_shape,
+            pairs.shape[:-2],
         )
         expected_transitions = pairs.sum(axis=-3)  # (*B, K, K)
 

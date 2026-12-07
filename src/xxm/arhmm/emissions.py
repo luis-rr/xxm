@@ -263,12 +263,6 @@ class AREmissions(
 
         Preserves the receiver model batch; further batch axes are pooled.
         """
-        replicate_shape = batch.split_prefix(
-            data.batch_shape,
-            self.batch_shape,
-            name='AR observation batch shape',
-        )
-
         batch.require_same_shape(
             data.batch_shape,
             posterior.batch_shape,
@@ -284,12 +278,9 @@ class AREmissions(
         targets = observations.safe_values()
         weights = posterior.state_probs * observations.weights[..., None]
 
-        sample_shape = (
-            *replicate_shape,
-            data.max_steps,
-        )
+        prefix = data.batch_shape + (data.max_steps,)
 
-        if 0 in sample_shape:
+        if 0 in prefix:
             return self
 
         predictors, targets, weights = batch.pool_samples(
@@ -299,7 +290,7 @@ class AREmissions(
                 weights,
             ),
             self.batch_shape,
-            sample_shape,
+            prefix,
         )
 
         # (*B, S, K) -> (*B, K, S)

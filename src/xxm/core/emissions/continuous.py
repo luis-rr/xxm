@@ -149,9 +149,6 @@ def _flatten_fit_data(
     dimensions are independent replicates and are pooled together with time.
     """
     observation_batch = observations.batch_shape
-    replicate_shape = batch.split_prefix(
-        observation_batch, batch_shape, name='observation batch shape'
-    )
 
     posterior_batch = posterior.batch_shape
     batch.require_same_shape(
@@ -172,7 +169,7 @@ def _flatten_fit_data(
             posterior.covariances,
         ),
         batch_shape,
-        (*replicate_shape, observations.max_steps),
+        observation_batch + (observations.max_steps,),
     )
 
 

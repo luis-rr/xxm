@@ -57,15 +57,10 @@ def _prepare_weighted_samples(
     state_weights = observations.safe_aligned(posterior.state_probs)
     state_weights = state_weights * observations.weights[..., None]
 
-    replicate_shape = batch.split_prefix(
-        observations.batch_shape,
-        model_batch_shape,
-    )
-
     return batch.pool_samples(
         (observations.safe_values(), state_weights),
         model_batch_shape,
-        (*replicate_shape, observations.max_steps),
+        observations.batch_shape + (observations.max_steps,),
     )
 
 

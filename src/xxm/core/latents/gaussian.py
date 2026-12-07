@@ -47,11 +47,6 @@ class GaussianInitial(batch.Batched):
         are independent replicates and are pooled when fitting the initial
         distribution. Structural weights come from the posterior lengths.
         """
-        posterior_batch = posterior.batch_shape
-        replicate_shape = batch.split_prefix(
-            posterior_batch, self.batch_shape, name='posterior batch shape'
-        )
-
         weights = posterior.lengths.to_mask(posterior.max_steps).values
         if posterior.max_steps == 0:
             return self
@@ -67,7 +62,7 @@ class GaussianInitial(batch.Batched):
                 weights[..., 0],
             ),
             self.batch_shape,
-            replicate_shape,
+            posterior.batch_shape,
         )
         initial = gaussian_full_fit.from_moment_match(
             initial_marginals, weights=initial_weights
@@ -79,7 +74,7 @@ class GaussianInitial(batch.Batched):
                 weights,
             ),
             self.batch_shape,
-            (*replicate_shape, posterior.max_steps),
+            posterior.batch_shape + (posterior.max_steps,),
         )
         reference = gaussian_full_fit.from_moment_match(
             reference_marginals, weights=reference_weights
@@ -221,12 +216,6 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
     ) -> typing.Self:
         """Fit dynamics, pooling posterior sequences over the model batch prefix."""
 
-        replicate_shape = batch.split_prefix(
-            posterior.batch_shape,
-            self.batch_shape,
-            name='posterior batch shape',
-        )
-
         # Align inputs with the model batches and select valid transitions.
         inputs = inputs.broadcast(self.batch_shape, axis=0)
         transition_inputs = inputs.select_time(start=1)
@@ -239,9 +228,9 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
             self.selected_inputs(transition_inputs.values)
         )
 
-        sample_shape = (*replicate_shape, num_transitions)
+        prefix = posterior.batch_shape + (num_transitions,)
 
-        if 0 in sample_shape:
+        if 0 in prefix:
             return self
 
         paired, values, weights = batch.pool_samples(
@@ -254,7 +243,7 @@ class GaussianLinearDynamics(Controlled[CovariateLinear[FullLinearGaussian]]):
                 weights,
             ),
             self.batch_shape,
-            sample_shape,
+            prefix,
         )
 
         def fit_one(
@@ -556,10 +545,7 @@ class StateConditionedGaussian(batch.Batched):
         if continuous.variable_dim != self.dist.variable_dim:
             raise ValueError('posterior must match the latent dimension')
 
-        replicate_shape = batch.split_prefix(
-            continuous.batch_shape, self.batch_shape, name='posterior batch shape'
-        )
-        if 0 in replicate_shape:
+        if 0 in continuous.batch_shape:
             return self
 
         starts, weights = batch.pool_samples(
@@ -575,7 +561,7 @@ class StateConditionedGaussian(batch.Batched):
                 ),
             ),
             self.batch_shape,
-            replicate_shape,
+            continuous.batch_shape,
         )
         weights = jnp.moveaxis(weights, -1, -2)  # (*B_model, K, S)
         fitted = gaussian_full_fit.from_moment_match(starts, weights=weights)

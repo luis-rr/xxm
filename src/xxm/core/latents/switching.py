@@ -131,11 +131,8 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
                 'posterior state and latent dimensions must match dynamics'
             )
 
-        replicate_shape = batch.split_prefix(
-            continuous.batch_shape, self.batch_shape, name='posterior batch shape'
-        )
-        sample_shape = (*replicate_shape, continuous.max_steps - 1)
-        if 0 in sample_shape:
+        prefix = continuous.batch_shape + (continuous.max_steps - 1,)
+        if 0 in prefix:
             return self
 
         if inputs.max_steps != continuous.max_steps:
@@ -143,8 +140,6 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
 
         if inputs.event_shape != (self.input_dim,):
             raise ValueError('inputs must match the dynamics input dimension')
-
-        # Existing replicate_shape and sample_shape calculations stay.
 
         transition_inputs = inputs.broadcast(
             self.batch_shape,
@@ -159,7 +154,7 @@ class GaussianLinearSwitchingDynamics(Controlled[CovariateLinear[FullLinearGauss
         paired, safe_inputs, state_weights = batch.pool_samples(
             (paired, safe_inputs, state_weights),
             self.batch_shape,
-            sample_shape,
+            prefix,
         )
         # Fitting and occupancy filtering expect weights (*B, K, S).
         state_weights = jnp.moveaxis(state_weights, -1, -2)

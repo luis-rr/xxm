@@ -339,14 +339,13 @@ def vmap_batch(function, *trees, batch_shape: ShapeT):
     return unflatten_batch(jax.vmap(function)(*flat), batch_shape)
 
 
-def pool_samples(tree: _TreeT, batch_shape: ShapeT, sample_shape: ShapeT) -> _TreeT:
-    """Collapse `(*B, *S, *E)` leaves to `(*B, prod(S), *E)`.
+def pool_samples(tree: _TreeT, batch_shape: ShapeT, prefix: ShapeT) -> _TreeT:
+    """Collapse `(*B, *S, *E)` leaves to `(*B, prod(S), *E)`, given `prefix = (*B, *S)`.
 
     An empty sample shape introduces one sample; zero-length sample axes
     remain empty. Event dimensions are preserved independently for each leaf.
     """
-    prefix = batch_shape + sample_shape
-    size = math.prod(sample_shape)
+    size = math.prod(split_prefix(prefix, batch_shape, name='sample prefix'))
 
     def pool(values: jax.Array) -> jax.Array:
         event_shape = split_prefix(values.shape, prefix, name='PyTree leaf shape')

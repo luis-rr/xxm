@@ -40,7 +40,7 @@ def test_pool_samples_preserves_model_batch():
     pooled = batch.pool_samples(
         values,
         batch_shape=(2,),
-        sample_shape=(3, 4),
+        prefix=(2, 3, 4),
     )
 
     assert pooled.shape == (2, 12, 5)
@@ -54,7 +54,7 @@ def test_pool_samples_empty_sample_shape():
     pooled = batch.pool_samples(
         values,
         batch_shape=(2,),
-        sample_shape=(),
+        prefix=(2,),
     )
 
     assert pooled.shape == (2, 1, 5)
