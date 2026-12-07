@@ -182,10 +182,15 @@ class FullGaussianNoise(batch.Batched):
             shape=self.batch_shape + sample_shape,
         )
 
-    def congruence(self, matrix: jax.Array) -> 'FullGaussianNoise':  # (..., M, N)
+    def congruence(self, matrix: jax.Array) -> typing.Self:  # (..., M, N)
         r"""Noise of $M\epsilon$, with covariance $M\Sigma M^\top$."""
-        return FullGaussianNoise(
-            jnp.einsum('...oi,...ij,...pj->...op', matrix, self.covariance, matrix)
+        return self._replace(
+            covariance=jnp.einsum(
+                '...oi,...ij,...pj->...op',
+                matrix,
+                self.covariance,
+                matrix,
+            )
         )
 
     def expected_log_prob(self, other: 'FullGaussian') -> jax.Array:
@@ -300,11 +305,11 @@ class FullGaussian(LocDist[FullGaussianNoise]):
     def affine(
         self,
         affine: Affine,
-    ) -> 'FullGaussian':
+    ) -> typing.Self:
         r"""Distribution of $f(u)$ for $u \sim \text{self}$."""
-        return FullGaussian(
-            self.affine_mean(affine),
-            self.noise.congruence(affine.coefficients),
+        return self._replace(
+            loc=self.affine_mean(affine),
+            noise=self.noise.congruence(affine.coefficients),
         )
 
     def whiten(

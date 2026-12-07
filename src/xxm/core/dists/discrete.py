@@ -34,7 +34,7 @@ class Categorical(batch.Batched):
     def permute_categories(
         self,
         permutation: jax.Array,  # (K,)
-    ) -> 'Categorical':
+    ) -> typing.Self:
         """Relabel categories by permutation."""
         return self._replace(
             probs=self.probs[..., permutation],

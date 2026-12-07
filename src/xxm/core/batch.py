@@ -35,11 +35,15 @@ class Batchable(typing.Protocol):
 
     def item(self, index: SelT | None = None) -> typing.Self: ...
 
-    def broadcast(self, shape, axis: int = 0) -> typing.Self: ...
+    def broadcast(self, shape: int | ShapeT, axis: int = 0) -> typing.Self: ...
 
-    def squeeze(self, axis=None) -> typing.Self: ...
+    def squeeze(self, axis: int | ShapeT | None = None) -> typing.Self: ...
 
-    def permute(self, permutation, axis: int = 0) -> typing.Self: ...
+    def permute(
+        self,
+        permutation: jax.typing.ArrayLike,
+        axis: int = 0,
+    ) -> typing.Self: ...
 
     def move_axis(self, source: int, destination: int) -> typing.Self: ...
 
@@ -143,7 +147,7 @@ class Batched:
 
         return selected.squeeze()
 
-    def broadcast(self, shape, axis: int = 0) -> typing.Self:
+    def broadcast(self, shape: int | ShapeT, axis: int = 0) -> typing.Self:
         """Insert replicated batch dimensions at `axis`."""
         shape, axis = insertion(shape, axis, len(self.batch_shape))
         return _map_batch_leaves(
@@ -151,7 +155,7 @@ class Batched:
             lambda values: broadcast_array(values, shape, axis),
         )
 
-    def squeeze(self, axis=None) -> typing.Self:
+    def squeeze(self, axis: int | ShapeT | None = None) -> typing.Self:
         """Remove singleton batch dimensions."""
         axes = squeeze_axes(self.batch_shape, axis)
 
@@ -163,7 +167,7 @@ class Batched:
             lambda values: jnp.squeeze(values, axis=axes),
         )
 
-    def permute(self, permutation, axis: int = 0) -> typing.Self:
+    def permute(self, permutation: jax.typing.ArrayLike, axis: int = 0) -> typing.Self:
         """Reorder entries along a batch axis."""
         axis = axis_index(axis, len(self.batch_shape))
         permutation = permutation_indices(permutation, self.batch_shape[axis])
@@ -409,7 +413,7 @@ def validate_selection(index: SelT, shape: ShapeT) -> None:
             )
 
 
-def insertion(shape, axis: int, ndim: int) -> tuple[ShapeT, int]:
+def insertion(shape: int | ShapeT, axis: int, ndim: int) -> tuple[ShapeT, int]:
     """Normalize inserted batch sizes and their position."""
     shape = (shape,) if isinstance(shape, int) else tuple(shape)
     shape = tuple(operator.index(size) for size in shape)
@@ -453,7 +457,7 @@ def broadcast_trailing(
         ) from error
 
 
-def squeeze_axes(shape: ShapeT, axis) -> tuple[int, ...]:
+def squeeze_axes(shape: ShapeT, axis: int | ShapeT | None) -> tuple[int, ...]:
     """Select singleton batch axes without touching intrinsic dimensions."""
     if axis is None:
         return tuple(i for i, size in enumerate(shape) if size == 1)
@@ -470,7 +474,7 @@ def pad_axis(values: jax.Array, size: int, *, axis: int) -> jax.Array:
     return jnp.pad(values, tuple(padding))
 
 
-def permutation_indices(permutation, size: int) -> jax.Array:
+def permutation_indices(permutation: jax.typing.ArrayLike, size: int) -> jax.Array:
     """Validate the static shape and dtype of a batch permutation."""
     permutation = jnp.asarray(permutation)
     if permutation.shape != (size,) or not jnp.issubdtype(

@@ -33,7 +33,7 @@ class CategoricalInitial(batch.Batched):
         """Sample initial discrete state."""
         return self.dist.sample(key)
 
-    def permute_states(self, permutation: jax.Array) -> 'CategoricalInitial':
+    def permute_states(self, permutation: jax.Array) -> typing.Self:
         """Relabel states by permutation."""
         return self._replace(
             dist=self.dist.permute_categories(permutation),
@@ -196,7 +196,7 @@ class CategoricalTransitions(Controlled[CovariateCategorical]):
         )
         return Sequences.from_padded(values, inputs.lengths)
 
-    def permute_states(self, permutation: jax.Array) -> 'CategoricalTransitions':
+    def permute_states(self, permutation: jax.Array) -> typing.Self:
         """Relabel states by permutation."""
         return self._replace(
             dist=self.dist.permute(permutation, axis=-1).permute_categories(permutation)

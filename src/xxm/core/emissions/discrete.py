@@ -239,7 +239,7 @@ class GaussianEmissions(batch.Batched):
 
         return Sequences.from_padded(samples, states.lengths)
 
-    def permute_states(self, permutation: jax.Array) -> 'GaussianEmissions':
+    def permute_states(self, permutation: jax.Array) -> typing.Self:
         """Relabel state-specific emission parameters."""
         return self._replace(
             dist=self.dist.permute(permutation, axis=-1),
@@ -363,7 +363,7 @@ class PoissonEmissions(batch.Batched):
     def permute_states(
         self,
         permutation: jax.Array,
-    ) -> 'PoissonEmissions':
+    ) -> typing.Self:
         """Relabel state-specific emission parameters."""
         return self._replace(
             dist=self.dist.permute(permutation, axis=-1),

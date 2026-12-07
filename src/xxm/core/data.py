@@ -371,7 +371,7 @@ class Sequences(batch.Batched, register=False):
             yield index, self.get(index)
 
     def pad_time(self, max_steps: int) -> typing.Self:
-        """Extend dense storage with zeros and false visibility, preserving lengths."""
+        """Extend dense storage with zeros, preserving lengths."""
         return self.__class__._unchecked(
             batch.pad_axis(self.values, max_steps, axis=len(self.batch_shape)),
             self.lengths,
