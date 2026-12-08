@@ -370,7 +370,7 @@ Temporal object store temporal values `(*B, T, *D)`, exposes the dense horizon a
 `DatasetCollection` geometry is derived from static array shapes. Shared-space objects pool in session order to batch `(*M, P)`, preserving model batch `*M`; session selection slices only the pooled sequence axis. `DatasetCollection.pool_batchables` joins session-aligned common-space objects; `select_session` selects one session while preserving the model batch prefix.
 
 
-`Dataset.inputs` contains `(*B, T, D_u)` fully known inputs. Inputs enter transition logits, latent dynamics means, and continuous emission linear predictors additively. An input-taking component owns a fixed selector $G$ of shape $(D_s,D_u)$ and learns coefficients only on $v=Gu$. A selector with zero rows means the component ignores inputs, so input-free models use the same representation without a separate code path. Component facades expose `*_channels` routing to set each concrete selector.
+`Dataset.inputs` contains `(*B, T, D_u)` fully known inputs. Inputs enter the models additively. An input-taking component owns a fixed selector $G$ of shape $(D_s,D_u)$ and learns coefficients only on $v=Gu$. A selector with zero rows means the component ignores inputs, so input-free models use the same representation without a separate code path. Component facades expose `*_channels` routing to set each concrete selector.
 
 Temporal accessors return `Sequences`, whose `get(index)` retrieves one cropped array on the host. A normalized single trajectory requires `get()`. `unpack()` is a convenience for unbatched or flat sequences, and `stack()` constructs rectangular batch hierarchies.
 
